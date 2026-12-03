@@ -1,0 +1,51 @@
+services:
+  paddleocr:
+    build:
+      context: ./paddleocr-service
+      dockerfile: Dockerfile
+    container_name: qikres-paddleocr-dev
+    environment:
+      - PADDLE_HOME=/app/models
+      - LOG_LEVEL=INFO
+      - OFFLINE_MODE=false
+      - PADDLEOCR_API_TOKEN=${PADDLEOCR_API_TOKEN:-}
+    volumes:
+      - paddleocr_models:/app/models
+    networks:
+      - qikres-internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 45s
+    restart: unless-stopped
+
+  document-service:
+    build:
+      context: ./document-service
+      dockerfile: Dockerfile
+    container_name: qikres-document-dev
+    ports:
+      - "8080:8080"
+    environment:
+      - PADDLEOCR_URL=http://paddleocr:8000
+      - PADDLEOCR_CONNECT_TIMEOUT_MS=5000
+      - PADDLEOCR_READ_TIMEOUT_MS=30000
+      - PADDLEOCR_CONNECT_RETRIES=1
+      - DOCUMENT_STORAGE_ENABLED=false
+      - DOCUMENT_API_TOKEN=${DOCUMENT_API_TOKEN:-}
+      - PADDLEOCR_API_TOKEN=${PADDLEOCR_API_TOKEN:-}
+    depends_on:
+      paddleocr:
+        condition: service_healthy
+    networks:
+      - qikres-internal
+    restart: unless-stopped
+
+volumes:
+  paddleocr_models:
+
+networks:
+  qikres-internal:
+    driver: bridge
