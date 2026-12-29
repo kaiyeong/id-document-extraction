@@ -4,6 +4,7 @@ public enum DocumentType {
     PASSPORT,
     MYKAD,
     NRIC,
+    PHILSYS,
     KTP,
     NATIONAL_ID,
     TRAVEL_DOCUMENT,

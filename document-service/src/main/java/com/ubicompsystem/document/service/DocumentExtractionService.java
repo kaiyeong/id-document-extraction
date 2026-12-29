@@ -1,8 +1,10 @@
 package com.ubicompsystem.document.service;
 
+import com.ubicompsystem.document.config.ServiceConfig;
 import com.ubicompsystem.document.model.DocumentExtractionRequest;
 import com.ubicompsystem.document.model.DocumentExtractionResponse;
 import com.ubicompsystem.document.model.DocumentType;
+import com.ubicompsystem.document.model.NormalizedDocument;
 import com.ubicompsystem.document.model.ProviderExtractionResult;
 import com.ubicompsystem.document.service.ImageValidationService.ValidatedImageDimensions;
 import java.io.File;
@@ -19,15 +21,21 @@ public class DocumentExtractionService {
     private final ImageValidationService imageValidationService;
     private final ProviderRouter providerRouter;
     private final TempFileService tempFileService;
+    private final DocumentInterpretationService interpretationService;
+    private final ServiceConfig config;
 
     @Autowired
     public DocumentExtractionService(
             ImageValidationService imageValidationService,
             ProviderRouter providerRouter,
-            TempFileService tempFileService) {
+            TempFileService tempFileService,
+            DocumentInterpretationService interpretationService,
+            ServiceConfig config) {
         this.imageValidationService = imageValidationService;
         this.providerRouter = providerRouter;
         this.tempFileService = tempFileService;
+        this.interpretationService = interpretationService;
+        this.config = config;
     }
 
     public DocumentExtractionResponse extract(
@@ -38,6 +46,18 @@ public class DocumentExtractionService {
             String documentType,
             String issuingCountry,
             String requestedProvider) {
+        return extract(requestId, imageBytes, filename, contentType, documentType, issuingCountry, requestedProvider, false);
+    }
+
+    public DocumentExtractionResponse extract(
+            String requestId,
+            byte[] imageBytes,
+            String filename,
+            String contentType,
+            String documentType,
+            String issuingCountry,
+            String requestedProvider,
+            boolean debugRequested) {
 
         long startMs = System.currentTimeMillis();
         File tempFile = null;
@@ -56,6 +76,12 @@ public class DocumentExtractionService {
             req.setImageHeight(dims.getHeight());
 
             ProviderExtractionResult providerResult = providerRouter.routeAndExtract(req);
+            boolean includeDebug = debugRequested || config.isIncludeDebug();
+            NormalizedDocument normalized = providerResult.getNormalizedDocument();
+            if (normalized == null) {
+                normalized = interpretationService.interpret(req, providerResult, includeDebug);
+                providerResult.setNormalizedDocument(normalized);
+            }
             long totalMs = System.currentTimeMillis() - startMs;
 
             log.info("Extraction completed requestId={} provider={} blocks={} mrzCandidates={} durationMs={}",
@@ -71,8 +97,10 @@ public class DocumentExtractionService {
             response.setProvider(providerResult.getProviderName());
             response.setProcessingTimeMs(totalMs);
             response.setDocument(providerResult.getNormalizedDocument());
-            response.setRawTextBlocks(providerResult.getTextBlocks());
-            response.setMrzCandidates(providerResult.getMrzCandidates());
+            if (includeDebug) {
+                response.setRawTextBlocks(providerResult.getTextBlocks());
+                response.setMrzCandidates(providerResult.getMrzCandidates());
+            }
             response.setWarnings(providerResult.getWarnings());
             return response;
         } finally {

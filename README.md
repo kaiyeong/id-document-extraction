@@ -2,11 +2,11 @@
 
 A provider-independent microservice system that receives an identity document image, recognizes its contents, extracts and normalizes the identity fields, validates them, and returns standardized JSON to QikRes.
 
-> **Status:** Phase 2 (Java 8 service + dev compose) complete and verified. Field interpretation (Phase 3) not started yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for current progress.
+> **Status:** Phase 3 + Phase 3b complete, awaiting approval (passports including structural TD3/fuzzy keywords, MyKad, Singapore NRIC, Philippine PhilSys ID, identity-card header fallback, reconciliation & validation). Gemini Vision fallback (Phase 4) not started yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for current progress.
 
 ## What this system does
 
-- Accepts a document image (passport, MyKad, NRIC, KTP, other ID cards).
+- Accepts a document image for currently supported types: passports (TD3/TD1/TD2 MRZ), Malaysian MyKad, Singapore NRIC, and Philippine PhilSys ID. Indonesian KTP is **not** implemented yet (returns `UNSUPPORTED_DOCUMENT`).
 - Runs OCR through a configurable provider chain.
 - Parses MRZ, normalizes fields, validates, and reconciles conflicting results.
 - Returns one consistent JSON format, regardless of which provider was used.
@@ -79,6 +79,22 @@ Other endpoints: `GET /api/v1/health`, `GET /api/v1/providers`, `GET /api/v1/pro
 
 _Full request/response examples to be added after Phase 2 is verified._
 
+### Request error handling
+
+| HTTP status | Error code | When returned |
+|-------------|------------|---------------|
+| `400` | `INVALID_REQUEST` | Missing required multipart `"file"` part, missing parameter, malformed multipart/body, or empty file |
+| `400` | `INVALID_IMAGE` | Invalid/corrupt image content or unsupported image format |
+| `401` | `UNAUTHORIZED` | Missing or invalid API token (when `DOCUMENT_API_TOKEN` is configured) |
+| `405` | `INVALID_REQUEST` | Wrong HTTP method (e.g., `GET` on `/api/v1/documents/extract`) |
+| `413` | `IMAGE_TOO_LARGE` | Uploaded file exceeds the configured maximum size (10 MB) |
+| `415` | `INVALID_REQUEST` | No multipart body or wrong `Content-Type` (e.g., `application/json`) |
+| `422` | `DOCUMENT_NOT_RECOGNIZED` | Blank image, non-document (e.g., shopping list), or unrecognized layout |
+| `422` | `UNSUPPORTED_DOCUMENT` | Recognized document type without an implemented profile (e.g., KTP or unmatched ID-card header) |
+| `422` | `IMAGE_QUALITY_TOO_LOW` | Image too blurry or below minimum dimensions |
+| `503` | `PROVIDER_UNAVAILABLE` | PaddleOCR service unreachable or not ready |
+| `504` | `PROVIDER_TIMEOUT` | PaddleOCR service timed out |
+
 ## Configuration
 
 Key properties (Java `application.properties`):
@@ -89,7 +105,61 @@ document.provider.fallback=GEMINI_VISION
 gemini.enabled=false
 document.storage.enabled=false
 document.confidence.minimum=0.80
+document.validation.expired.action=REVIEW
+document.response.include.debug=false
 ```
+
+### Response semantics & field notes
+
+- `success`: processing completed without an unhandled error.
+- `document` contains canonical fields (`documentType`, `documentNumber`, `firstName`, `middleName`, `lastName`, `fullName`, `nationality`, `dateOfBirth`, `gender`, `issueDate`, `expiryDate`, `address`, `issuingCountry`) with `mrz`, `confidence`, `validation`, and `provider` nested inside `document`.
+- `document.validation.status`: `ACCEPTED` | `REVIEW_REQUIRED` | `REJECTED`. `document.validation.valid` is `true` **only** when `status == ACCEPTED`. QikRes should key on `status`.
+- Informational reasons that may appear alongside `ACCEPTED`:
+  - `VISUAL_NAME_REJECTED_LABEL`: a label-like/digit-containing visual-zone name candidate was discarded while valid MRZ name fields were kept cleanly.
+  - `EXPIRED`: only when `document.validation.expired.action=WARN` (the default `REVIEW` forces `REVIEW_REQUIRED`, and `REJECT` forces `REJECTED`).
+- All other reasons (`MRZ_CHECKSUM_FAILED`, `MRZ_LENGTH_MISMATCH`, `MRZ_LINE1_MISSING`, `MRZ_NAME_SEPARATOR_MISSING`, `MRZ_SINGLE_NAME_UNCONFIRMED`, `MRZ_REFINE_MISMATCH`, `NAME_NOT_CONFIRMED`, `NAME_FIELD_OVERLAP`, `FIELD_DISCREPANCY`, `LOW_CONFIDENCE_CRITICAL_FIELD`, `LOW_CLASSIFICATION_CONFIDENCE`, `HINT_CONFLICT`, `INVALID_DATE_FORMAT`, `NATIONALITY_NOT_DETERMINED`, `GENDER_PARITY_CONFLICT`, `NRIC_CHECK_LETTER_FAILED`, `NRIC_OCR_AMBIGUOUS_DIGIT`, `MRZ_OCR_CORRECTED_UNCHECKED`) force `REVIEW_REQUIRED` (or `REJECTED` when paired with fatal errors).
+- A passport may be `ACCEPTED` only if the visual-zone surname was read and matches the MRZ surname (after normalization). Otherwise the MRZ surname is still returned with `REVIEW_REQUIRED` and `NAME_NOT_CONFIRMED`.
+- When given names come from the visual zone, they are split into `firstName` and `middleName` the same way as MRZ given names (e.g., `"JOHN WEI"` -> `firstName: "JOHN"`, `middleName: "WEI"`).
+- Second-pass MRZ refinement (`_refine_mrz_candidates`) compares both readings with `<` stripped: identical letters/digits may adopt the second reading; differing line 2 prefers valid check digits; differing line 1 keeps the first reading and sets `refineMismatch=true` (forcing `REVIEW_REQUIRED` / `MRZ_REFINE_MISMATCH` unless the visual zone confirms the name). `rawTextBlocks` always retains the first (full-page) reading, and `mrzCandidates[].refinedText` exposes the second reading when debug is enabled.
+- Cases that return `REJECTED`:
+  - `documentNumber` is missing (`MISSING_REQUIRED_FIELD`).
+  - Document type is `UNKNOWN` / unrecognized with missing required fields (`MISSING_REQUIRED_FIELD`).
+  - When document type is recognized and `documentNumber` was read, other missing required fields (e.g., `fullName` / `lastName`) return `REVIEW_REQUIRED` with `MISSING_REQUIRED_FIELD` (not `REJECTED`).
+  - Invalid or unreadable `dateOfBirth` or `expiryDate` format returns `REVIEW_REQUIRED` (not `REJECTED`), sets that date field to `null`, and retains reason `INVALID_DATE_FORMAT`.
+  - Expired document when `document.validation.expired.action=REJECT` (`EXPIRED`).
+  - Explicit fatal validation errors from a profile (e.g., MyKad `IC_DATE_INVALID` when YYMMDD is an impossible calendar date).
+- Discrepancies use one generic shape for passports and MyKad: `{field, sources: [{name, value}], selectedSource, selectedValue}`.
+- `rawTextBlocks`, `mrzCandidates`, `mrz.rawLines`, and `mrz.ocrCorrections` are omitted unless `DOCUMENT_INCLUDE_DEBUG=true` or multipart `debug=true`.
+- Confidence scores reflect MRZ checksum verification and visual-zone agreement more than image quality; they are **not** image-quality scores.
+- MyKad has `firstName`/`lastName` as `null`, puts the holder's name in `fullName`, and includes dashes in `documentNumber` (`YYMMDD-PB-####`). Because the MyKad name is printed once and cannot be cross-checked, a MyKad is **never** `ACCEPTED`: it always returns extracted fields with `REVIEW_REQUIRED` and `NAME_NOT_CONFIRMED` (plus `MYKAD_NAME_ADDRESS_AMBIGUOUS` when the name/address boundary is unclear or multi-line without `BIN`/`BINTI`/`A/L`/`A/P`).
+- Singapore NRIC (`SGP_NRIC`): validates check letter (`[STFGM]#######[A-Z]`; `M` prefix unvalidated with warning), keeps `firstName`/`lastName` `null` and uses `fullName`, does **not** extract race or country of birth (data minimisation), and returns `nationality: null` with `REVIEW_REQUIRED` / `NATIONALITY_NOT_DETERMINED`.
+- Philippine PhilSys (`PHL_PHILSYS`): extracts 16-digit dashed `documentNumber` (format check only, no public check digit), `firstName`/`middleName`/`lastName`/`fullName`, `dateOfBirth` (including merged month names like `JANUARY01,1990`), and light-normalized `address` (non-critical). Standalone `PHL` emblem mark is not a labelled nationality field, so `nationality` is `null` with `REVIEW_REQUIRED` / `NATIONALITY_NOT_DETERMINED`.
+- Python container defaults in `docker-compose.dev.yml`: `PYTHONFAULTHANDLER=1`, `MAX_INFERENCE_DIMENSION=1600`, `rec_batch_num=1`, `shm_size: "512m"`, `mem_limit: "3g"` (measured OCR memory peak is about **1.5 GiB**, replacing the earlier 1.8 GiB assumption).
+
+## Supported document profiles
+
+| Profile ID | Document type | Country | Status |
+|------------|---------------|---------|--------|
+| `PASSPORT_DEFAULT` | `PASSPORT` | Any (TD3/TD1/TD2 MRZ) | Operational (structural TD3 fallback + fuzzy multilingual keywords + `O`/`0` doc-number equivalence) |
+| `MYS_MYKAD` | `MYKAD` | `MYS` | Operational (IC parity/DOB cross-check, `BUKAN WARGANEGARA` -> `NATIONALITY_NOT_DETERMINED`) |
+| `SGP_NRIC` | `NRIC` | `SGP` | Operational (check-letter validation for S/T/F/G; M unvalidated; race/country-of-birth excluded) |
+| `PHL_PHILSYS` | `PHILSYS` | `PHL` | Operational (16-digit dashed format check; merged month-name dates; light address normalization) |
+| `IDN_KTP` | `KTP` | `IDN` | **Not implemented** (stub, returns HTTP 422 `UNSUPPORTED_DOCUMENT`) |
+| _(other ID cards)_ | _(header fallback)_ | Any | **Not implemented** (returns HTTP 422 `UNSUPPORTED_DOCUMENT` when a clear ID-card header matches) |
+
+## Known limitations
+
+- `issueDate` is not reliably extracted from passports even when printed (OCR label variants/misreads such as `LovAusstellungsdatum/Date ol` or `Petsa ng parcakaloobA Dote ofissue` miss the exact label matcher).
+- On some passport layouts (e.g., the Austrian specimen), surname, nationality, and sex are not corroborated by the visual zone and rely on the MRZ alone.
+- Philippine PhilSys addresses can contain merged words because PaddleOCR drops spaces and the service applies only light punctuation spacing without guessing word breaks.
+- Singapore NRIC and Philippine PhilSys cards always return `REVIEW_REQUIRED` (`NATIONALITY_NOT_DETERMINED`) because neither card prints a labelled nationality field.
+- Chinese-script names (e.g., on Singapore NRIC) are not read because the pinned PaddleOCR model is Latin-only.
+- One unexplained silent `qikres-paddleocr-dev` container restart was observed (`RestartCount=1`, `OOMKilled=false`, no traceback); it did not reproduce in the soak test (30 sequential + 5 parallel + 7 varied widths).
+- OCR inference is serialized by a single lock (~1.8 s per request), so roughly 8 simultaneous requests can hit the 15 s timeout budget.
+- Visual-zone-only fields (such as a passport `middleName` present only in the visual zone while the MRZ has only `firstName`) are not merged in when the MRZ already supplies the given-names field; only fields completely absent from the MRZ (and `issueDate`/`address`) are taken from the visual zone.
+- Tilted MRZ lines may lose `<<` delimiters and go to review (`REVIEW_REQUIRED`).
+- Passports go to review (`NAME_NOT_CONFIRMED`) when the printed surname is not read next to its label, even if the surname appears elsewhere in the OCR text.
+- Memory usage for extremely wide text lines (with `rec_batch_num=1`) has not been tested.
 
 Secrets (API keys, tokens) are supplied through environment variables or secure external configuration. **Never commit credentials.**
 
@@ -105,7 +175,7 @@ Secrets (API keys, tokens) are supplied through environment variables or secure 
 
 | Provider | Status |
 |----------|--------|
-| PaddleOCR | Operational (Python service + Java `PaddleOcrProvider` verified end-to-end) |
+| PaddleOCR | Operational (Python OCR + Java classification, MRZ, MyKad, reconciliation & validation verified) |
 | Gemini Vision | Not started |
 | Google Document AI | Not started |
 | Azure Document Intelligence | Not started |

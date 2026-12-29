@@ -8,6 +8,7 @@ from utils.image_preprocessor import (
     preprocess_image,
     resize_if_needed,
     sharpen_image,
+    trim_uniform_borders,
 )
 
 
@@ -49,3 +50,25 @@ def test_preprocess_pipeline_runs_with_all_options():
     img = make_synthetic_bgr_array(2000, 1000)
     out = preprocess_image(img, settings)
     assert out.shape == (500, 1000, 3)
+
+
+def test_trim_uniform_borders_removes_white_padding_and_tracks_offset():
+    canvas = np.full((843, 593, 3), 255, dtype=np.uint8)
+    rng = np.random.default_rng(42)
+    content = rng.integers(0, 200, size=(413, 593, 3), dtype=np.uint8)
+    # Place textured content at y=0..413 with solid white padding at y=413..843
+    canvas[:413, :, :] = content
+    trimmed, off_x, off_y = trim_uniform_borders(canvas, padding_px=8)
+    assert off_x == 0
+    assert off_y == 0
+    assert trimmed.shape[1] == 593
+    assert 413 <= trimmed.shape[0] <= 430
+
+
+def test_trim_uniform_borders_keeps_unpadded_image_unchanged():
+    rng = np.random.default_rng(7)
+    img = rng.integers(0, 255, size=(400, 600, 3), dtype=np.uint8)
+    trimmed, off_x, off_y = trim_uniform_borders(img, padding_px=8)
+    assert trimmed.shape == img.shape
+    assert off_x == 0
+    assert off_y == 0

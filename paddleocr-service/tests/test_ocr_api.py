@@ -131,6 +131,27 @@ def test_too_small_dimensions_returns_422():
     assert body["error"]["code"] == "IMAGE_QUALITY_TOO_LOW"
 
 
+def test_blank_image_returns_document_not_recognized_not_too_blurry():
+    import io
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (800, 500), color=(255, 255, 255)).save(buf, format="PNG")
+    app = _make_ready_app([])
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/v1/ocr/extract",
+            files={"file": ("blank.png", buf.getvalue(), "image/png")},
+        )
+
+    assert resp.status_code == 422
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"]["code"] == "DOCUMENT_NOT_RECOGNIZED"
+    assert "blurry" not in body["error"]["message"].lower()
+
+
 def test_ocr_exception_returns_500_without_stack_trace():
     app = _make_ready_app()
     app.state.model_service._ocr.ocr.side_effect = RuntimeError("internal paddle crash")

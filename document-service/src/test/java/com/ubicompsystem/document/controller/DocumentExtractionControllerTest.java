@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.fileUpload;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -188,5 +189,49 @@ public class DocumentExtractionControllerTest {
         JsonNode root = objectMapper.readTree(body);
         assertFalse(root.path("success").asBoolean());
         assertEquals("PROVIDER_UNAVAILABLE", root.path("error").path("code").asText());
+    }
+
+    @Test
+    public void postWithNoBodyReturns415InvalidRequest() throws Exception {
+        String body = mockMvc.perform(post("/api/v1/documents/extract"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode root = objectMapper.readTree(body);
+        assertFalse(root.path("success").asBoolean());
+        assertEquals("INVALID_REQUEST", root.path("error").path("code").asText());
+        assertTrue(root.path("error").path("message").asText().contains("multipart/form-data"));
+    }
+
+    @Test
+    public void multipartWithoutFilePartReturns400InvalidRequest() throws Exception {
+        String body = mockMvc.perform(fileUpload("/api/v1/documents/extract")
+                .param("requestId", "req-no-file"))
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode root = objectMapper.readTree(body);
+        assertFalse(root.path("success").asBoolean());
+        assertEquals("INVALID_REQUEST", root.path("error").path("code").asText());
+    }
+
+    @Test
+    public void wrongContentTypeJsonReturns415InvalidRequest() throws Exception {
+        String body = mockMvc.perform(post("/api/v1/documents/extract")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"hello\":\"world\"}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode root = objectMapper.readTree(body);
+        assertFalse(root.path("success").asBoolean());
+        assertEquals("INVALID_REQUEST", root.path("error").path("code").asText());
+    }
+
+    @Test
+    public void getOnExtractUrlReturns405InvalidRequest() throws Exception {
+        String body = mockMvc.perform(get("/api/v1/documents/extract"))
+                .andExpect(status().isMethodNotAllowed())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode root = objectMapper.readTree(body);
+        assertFalse(root.path("success").asBoolean());
+        assertEquals("INVALID_REQUEST", root.path("error").path("code").asText());
     }
 }

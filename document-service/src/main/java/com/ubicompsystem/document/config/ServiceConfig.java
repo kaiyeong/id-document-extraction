@@ -15,6 +15,39 @@ public class ServiceConfig {
     @Value("${document.storage.enabled:false}")
     private boolean storageEnabled;
 
+    @Value("${document.confidence.minimum:0.80}")
+    private double confidenceMinimum;
+
+    @Value("${document.confidence.critical.min:0.75}")
+    private double criticalConfidenceMinimum;
+
+    @Value("${document.confidence.noncritical.min:0.50}")
+    private double nonCriticalConfidenceMinimum;
+
+    @Value("${document.classification.min.score:0.45}")
+    private double classificationMinScore;
+
+    @Value("${document.classification.review.threshold:0.70}")
+    private double classificationReviewThreshold;
+
+    @Value("${document.reconciliation.prefer.valid.mrz:true}")
+    private boolean preferValidMrz;
+
+    @Value("${document.validation.expired.action:REVIEW}")
+    private String expiredAction;
+
+    @Value("${document.mykad.gender.conflict.prefer:IC_PARITY}")
+    private String myKadGenderConflictPrefer;
+
+    @Value("${document.mrz.ocr.iso.correction.penalty:0.95}")
+    private double mrzIsoCorrectionPenalty;
+
+    @Value("${document.mrz.ocr.unchecked.penalty:0.85}")
+    private double mrzUncheckedCorrectionPenalty;
+
+    @Value("${document.response.include.debug:false}")
+    private boolean includeDebug;
+
     @Value("${document.max.upload.bytes:10485760}")
     private long maxUploadBytes;
 
@@ -83,6 +116,50 @@ public class ServiceConfig {
 
     public boolean isStorageEnabled() {
         return envBoolOrDefault("DOCUMENT_STORAGE_ENABLED", storageEnabled);
+    }
+
+    public double getConfidenceMinimum() {
+        return confidenceMinimum;
+    }
+
+    public double getCriticalConfidenceMinimum() {
+        return criticalConfidenceMinimum;
+    }
+
+    public double getNonCriticalConfidenceMinimum() {
+        return nonCriticalConfidenceMinimum;
+    }
+
+    public double getClassificationMinScore() {
+        return classificationMinScore;
+    }
+
+    public double getClassificationReviewThreshold() {
+        return classificationReviewThreshold;
+    }
+
+    public boolean isPreferValidMrz() {
+        return preferValidMrz;
+    }
+
+    public String getExpiredAction() {
+        return envOrDefault("DOCUMENT_VALIDATION_EXPIRED_ACTION", expiredAction);
+    }
+
+    public String getMyKadGenderConflictPrefer() {
+        return envOrDefault("DOCUMENT_MYKAD_GENDER_CONFLICT_PREFER", myKadGenderConflictPrefer);
+    }
+
+    public double getMrzIsoCorrectionPenalty() {
+        return mrzIsoCorrectionPenalty;
+    }
+
+    public double getMrzUncheckedCorrectionPenalty() {
+        return mrzUncheckedCorrectionPenalty;
+    }
+
+    public boolean isIncludeDebug() {
+        return envBoolOrDefault("DOCUMENT_INCLUDE_DEBUG", includeDebug);
     }
 
     public long getMaxUploadBytes() {

@@ -192,11 +192,21 @@ public class PaddleOcrProvider implements DocumentExtractionProvider {
 
         List<MrzCandidate> candidates = new ArrayList<MrzCandidate>();
         for (JsonNode node : root.path("mrzCandidates")) {
-            candidates.add(new MrzCandidate(
+            MrzCandidate mc = new MrzCandidate(
                     node.path("text").asText(""),
                     node.path("confidence").asDouble(0.0),
                     parseBox(node.path("boundingBox"))
-            ));
+            );
+            if (node.hasNonNull("refinedText")) {
+                mc.setRefinedText(node.path("refinedText").asText());
+            }
+            if (node.hasNonNull("refinedConfidence")) {
+                mc.setRefinedConfidence(node.path("refinedConfidence").asDouble());
+            }
+            if (node.path("refineMismatch").asBoolean(false)) {
+                mc.setRefineMismatch(Boolean.TRUE);
+            }
+            candidates.add(mc);
         }
         result.setMrzCandidates(candidates);
 
@@ -217,6 +227,9 @@ public class PaddleOcrProvider implements DocumentExtractionProvider {
         }
         if ("IMAGE_QUALITY_TOO_LOW".equals(remoteCode)) {
             return ErrorCode.IMAGE_QUALITY_TOO_LOW;
+        }
+        if ("DOCUMENT_NOT_RECOGNIZED".equals(remoteCode)) {
+            return ErrorCode.DOCUMENT_NOT_RECOGNIZED;
         }
         if (statusCode == 503) {
             return ErrorCode.PROVIDER_UNAVAILABLE;

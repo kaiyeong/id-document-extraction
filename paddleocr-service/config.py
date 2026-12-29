@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     ocr_lang: str = "en"
     use_angle_cls: bool = True
     use_gpu: bool = False
+    rec_batch_num: int = 1
     paddle_home: str = "/app/models"
     offline_mode: bool = False
     init_model_on_startup: bool = True
@@ -56,7 +57,9 @@ class Settings(BaseSettings):
     denoise_strength: int = 3
     enable_sharpen: bool = False
     sharpen_amount: float = 0.3
-    max_inference_dimension: int = 2500
+    max_inference_dimension: int = 1600
+    enable_margin_trim: bool = True
+    rss_peak_sample_ms: int = 50
 
     # MRZ candidate second-pass crop recognition (image recognition only, no parsing)
     enable_mrz_crop_refine: bool = True

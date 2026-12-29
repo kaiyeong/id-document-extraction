@@ -17,6 +17,9 @@ class MrzCandidate(BaseModel):
     text: str
     confidence: float
     boundingBox: List[List[float]]
+    refinedText: Optional[str] = None
+    refinedConfidence: Optional[float] = None
+    refineMismatch: bool = False
 
 
 class ErrorDetail(BaseModel):

@@ -43,6 +43,8 @@ Never put passport field interpretation, MRZ parsing, date or nationality normal
 - Python: `GET /health`, `POST /api/v1/ocr/extract` (multipart image). Returns real JSON (never stringified Python objects) with `success`, `engine`, `version`, `processingTimeMs`, `image{width,height}`, `textBlocks[{text,confidence,boundingBox}]`, `mrzCandidates[]`, structured errors. Empty arrays when nothing found. Never assume an MRZ exists.
 - Java: `POST /api/v1/documents/extract` (multipart: `file` required; `documentType`, `issuingCountry`, `provider`, `requestId` optional), `GET /api/v1/health`, `GET /api/v1/providers`, `GET /api/v1/providers/{name}/health`.
 - Canonical model `NormalizedDocument`: documentType, documentNumber, firstName, middleName, lastName, fullName, nationality, dateOfBirth, gender, issueDate, expiryDate, address, issuingCountry, mrz, confidence, validation, provider. Dates `yyyy-MM-dd`. ISO 3166 alpha-3 codes (MYS, SGP, IDN...). Nationality is NOT issuing country. Missing means null; never infer.
+- Response shape in use: `document` holds the canonical fields with `mrz`, `confidence`, `validation`, and `provider` nested inside `document` (field key `documentType`). Discrepancies use the generic shape `{field, sources: [{name, value}], selectedSource, selectedValue}`. Confidence reflects checksum and visual-zone agreement more than image quality (not an image-quality score).
+- Response semantics: `success` = processing completed; `validation.status` = `ACCEPTED` | `REVIEW_REQUIRED` | `REJECTED`; `validation.valid` = (`status == ACCEPTED`). QikRes should use `validation.status`.
 - Error codes: INVALID_REQUEST, INVALID_IMAGE, IMAGE_TOO_LARGE, IMAGE_QUALITY_TOO_LOW, DOCUMENT_NOT_RECOGNIZED, OCR_FAILED, PROVIDER_UNAVAILABLE, PROVIDER_TIMEOUT, MRZ_INVALID, LOW_CONFIDENCE, UNSUPPORTED_DOCUMENT, PROVIDER_NOT_CONFIGURED, INTERNAL_ERROR, UNAUTHORIZED. Never expose stack traces or credentials.
 - Provider interface: `extract(DocumentExtractionRequest)`, `getProviderName()`, `supports(DocumentType)`. All providers map into `ProviderExtractionResult`.
 
@@ -52,7 +54,7 @@ Never put passport field interpretation, MRZ parsing, date or nationality normal
 - AI confidence is not calibrated OCR confidence. Record confidence source and methodology.
 - Field-level thresholds (e.g. low-confidence address must not invalidate a readable passport). Separate warnings from fatal errors.
 - Gemini: separate from GoogleDocumentProvider; direct REST from Java; extract only visible content; null for missing; validate response against a schema; never trust model JSON blindly; pricing and model configurable; disabled by default. Never send documents externally when cloud processing is disabled.
-- MyKad, NRIC and KTP have no MRZ: use layout/regex profiles. Cross-check IC number against date of birth and gender where the format allows.
+- MyKad, NRIC, PhilSys and KTP have no MRZ: use layout/regex profiles. Cross-check IC number against date of birth and gender (or check letter for NRIC) where the format allows. For NRIC, do not extract race or country of birth (data minimisation).
 
 ## Security and privacy (non-negotiable)
 - Never hard-code credentials. Secrets via environment variables only. Never commit keys.

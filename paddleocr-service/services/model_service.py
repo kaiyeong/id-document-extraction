@@ -88,6 +88,7 @@ class ModelService:
                 use_angle_cls=self._settings.use_angle_cls,
                 lang=self._settings.ocr_lang,
                 use_gpu=self._settings.use_gpu,
+                rec_batch_num=self._settings.rec_batch_num,
                 show_log=False,
             )
             self._load_time_ms = int((time.perf_counter() - start) * 1000)

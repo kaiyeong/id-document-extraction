@@ -112,6 +112,15 @@ def validate_and_decode_image(
 
     warnings: List[str] = []
     gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
+    dynamic_range = int(gray.max()) - int(gray.min())
+    pixel_std = float(gray.std())
+    if dynamic_range < 10 or pixel_std < 3.0:
+        raise ImageValidationError(
+            "DOCUMENT_NOT_RECOGNIZED",
+            "Image appears blank or has no readable content.",
+            422,
+        )
+
     laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     if laplacian_var < settings.blur_reject_threshold:
         raise ImageValidationError(

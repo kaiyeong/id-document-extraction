@@ -48,6 +48,7 @@ public class DocumentExtractionController {
             @RequestParam(value = "issuingCountry", required = false) String issuingCountry,
             @RequestParam(value = "provider", required = false) String provider,
             @RequestParam(value = "requestId", required = false) String requestIdParam,
+            @RequestParam(value = "debug", required = false, defaultValue = "false") boolean debug,
             @RequestHeader(value = "X-Request-Id", required = false) String requestIdHeader,
             @RequestHeader(value = "X-API-Token", required = false) String apiTokenHeader,
             @RequestHeader(value = "Authorization", required = false) String authHeader,
@@ -71,15 +72,24 @@ public class DocumentExtractionController {
             throw new DocumentServiceException(ErrorCode.INVALID_IMAGE, "Failed to read uploaded file bytes.", ex);
         }
 
-        DocumentExtractionResponse response = extractionService.extract(
-                resolvedRequestId,
-                bytes,
-                file.getOriginalFilename(),
-                file.getContentType(),
-                documentType,
-                issuingCountry,
-                provider
-        );
+        DocumentExtractionResponse response = debug
+                ? extractionService.extract(
+                        resolvedRequestId,
+                        bytes,
+                        file.getOriginalFilename(),
+                        file.getContentType(),
+                        documentType,
+                        issuingCountry,
+                        provider,
+                        true)
+                : extractionService.extract(
+                        resolvedRequestId,
+                        bytes,
+                        file.getOriginalFilename(),
+                        file.getContentType(),
+                        documentType,
+                        issuingCountry,
+                        provider);
         return new ResponseEntity<DocumentExtractionResponse>(response, HttpStatus.OK);
     }
 }
