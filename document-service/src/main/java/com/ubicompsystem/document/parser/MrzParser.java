@@ -261,7 +261,7 @@ public class MrzParser {
         }
 
         boolean allChecksOk = parseTd3Line2Fields(line2, line2WrongLength, result);
-        result.setValid(!line1WrongLength && !line2WrongLength && !result.isNameSeparatorMissing() && allChecksOk);
+        result.setValid(!line1WrongLength && !line2WrongLength && allChecksOk);
         return result;
     }
 
@@ -525,20 +525,20 @@ public class MrzParser {
     private static void parseMrzName(String rawNameZone, String rawNameCore, MrzParseResult result) {
         if (!rawNameCore.contains("<<")) {
             if (rawNameCore.contains("<")) {
-                // Single '<' inside the name core without '<<' (e.g. P<MYSTAN<JOHN<WEI<<<<<<):
-                // the double-chevron separator was dropped by OCR. Never guess the split.
+                // No '<<' inside the name core (e.g. P<MYSAINA<CONTOH<BINTI<UJIAN<<<<<<<<<<):
+                // valid for passports without a surname, OR a dropped '<<' delimiter.
+                // Do not split or guess; keep the MRZ name with '<' as spaces and separate from line 2 checksums.
                 String corrZone = correctAlpha(rawNameCore);
                 if (!rawNameCore.equalsIgnoreCase(corrZone)) {
                     trackOcrCorrectedUnchecked(result, "rawNameZone", rawNameCore.replace("<", ""), corrZone.replace("<", ""));
                 }
-                String normZone = NameNormalizer.normalize(corrZone);
-                result.setRawNameZone(normZone != null ? normZone.replaceAll("\\s+", "") : null);
+                String normSpaced = NameNormalizer.normalize(corrZone);
+                result.setRawNameZone(normSpaced != null ? normSpaced.replaceAll("\\s+", "") : null);
                 result.setNameSeparatorMissing(true);
                 result.setLastName(null);
                 result.setFirstName(null);
                 result.setMiddleName(null);
-                result.setFullName(null);
-                result.getWarnings().add("MRZ name delimiter '<<' missing; surname/given name boundary could not be split.");
+                result.setFullName(normSpaced);
                 return;
             }
             // No '<' inside core (e.g. genuine single-name P<MYSSUKARNO<<<<... OR merged P<MYSTANJOHNWEI<<<<<<).

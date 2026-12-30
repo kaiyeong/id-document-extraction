@@ -27,6 +27,8 @@ public class NormalizersTest {
         assertEquals("2000-12-31", DateNormalizer.normalizeVisualDate("31.12.2000"));
         assertEquals("1990-01-01", DateNormalizer.normalizeVisualDate("JANUARY 01, 1990"));
         assertEquals("1990-01-01", DateNormalizer.normalizeVisualDate("JANUARY01,1990"));
+        assertEquals("2002-03-06", DateNormalizer.normalizeVisualDate("06MAR 2002"));
+        assertEquals("2026-08-08", DateNormalizer.normalizeVisualDate("08AUG2026"));
         assertEquals("2033-11-30", DateNormalizer.normalizeVisualDate("30/11/2033"));
         assertTrue(DateNormalizer.isValidIsoDate("2000-12-31"));
         assertNull(DateNormalizer.normalizeVisualDate("not-a-date"));

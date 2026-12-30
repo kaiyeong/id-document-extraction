@@ -50,7 +50,8 @@ public class PassportParser {
             double nextConf = (valueBlock != null) ? valueBlock.getConfidence() : block.getConfidence();
 
             if (nextVal != null && !nextVal.isEmpty()) {
-                if (matchesAny(upper, "SURNAME", "FAMILIENNAME", "NOM")) {
+                if (matchesAny(upper, "SURNAME", "FAMILIENNAME", "NOM")
+                        || matchesAny(upper.replace("RN", "M"), "SUMAME")) {
                     if (isLabelLike(nextVal)) {
                         data.getWarnings().add("Rejected label-like visual value for 'lastName'.");
                         data.getReasons().add("VISUAL_NAME_REJECTED_LABEL");
@@ -69,6 +70,16 @@ public class PassportParser {
                         data.getReasons().add("VISUAL_NAME_REJECTED_INVALID");
                     } else {
                         setFieldIfAbsent(data, "firstName", NameNormalizer.normalize(nextVal), nextConf);
+                    }
+                } else if (isFullNameLabel(upper)) {
+                    if (isLabelLike(nextVal)) {
+                        data.getWarnings().add("Rejected label-like visual value for 'fullName'.");
+                        data.getReasons().add("VISUAL_NAME_REJECTED_LABEL");
+                    } else if (isInvalidVisualName(nextVal, valueBlock, block)) {
+                        data.getWarnings().add("Rejected non-name visual value for 'fullName'.");
+                        data.getReasons().add("VISUAL_NAME_REJECTED_INVALID");
+                    } else {
+                        setFieldIfAbsent(data, "fullName", normalizePrintedFullName(nextVal), nextConf);
                     }
                 } else if (matchesAny(upper, "PASSPORT NO", "PASSPORTN", "PASS-N", "DOCUMENT NO")) {
                     String cand = DocumentNumberNormalizer.normalize(nextVal);
@@ -90,7 +101,7 @@ public class PassportParser {
                     if (isoDate != null) {
                         setFieldIfAbsent(data, "expiryDate", isoDate, nextConf);
                     }
-                } else if (matchesAny(upper, "DATE OF ISSUE", "AUSSTELLUNGSDATUM")) {
+                } else if (matchesAny(upper, "DATE OF ISSUE", "DATE OFISSUE", "AUSSTELLUNGSDATUM", "TARIKH DIKELUARKAN")) {
                     String isoDate = DateNormalizer.normalizeVisualDate(nextVal);
                     if (isoDate != null) {
                         setFieldIfAbsent(data, "issueDate", isoDate, nextConf);
@@ -132,10 +143,12 @@ public class PassportParser {
     }
 
     private static void applyLabeledField(ParsedDocumentData data, String label, String value, double confidence) {
-        if (label.contains("SURNAME") || label.contains("LAST NAME")) {
+        if (label.contains("SURNAME") || label.contains("LAST NAME") || label.replace("RN", "M").contains("SUMAME")) {
             setFieldIfAbsent(data, "lastName", NameNormalizer.normalize(value), confidence);
         } else if (label.contains("GIVEN NAME") || label.contains("FIRST NAME")) {
             setFieldIfAbsent(data, "firstName", NameNormalizer.normalize(value), confidence);
+        } else if (isFullNameLabel(label)) {
+            setFieldIfAbsent(data, "fullName", normalizePrintedFullName(value), confidence);
         } else if (label.contains("NATIONALITY")) {
             String iso = NationalityNormalizer.normalizeToIso3(value);
             if (iso != null) {
@@ -183,6 +196,8 @@ public class PassportParser {
                 data.getFieldConfidences().put("middleName", confidence);
                 data.getFieldSources().put("middleName", "VISUAL_OCR_LINE");
             }
+        } else if ("fullName".equals(field) && data.getFullName() == null) {
+            data.setFullName(value);
         } else if ("documentNumber".equals(field) && data.getDocumentNumber() == null) {
             data.setDocumentNumber(value);
         } else if ("nationality".equals(field) && data.getNationality() == null) {
@@ -310,7 +325,8 @@ public class PassportParser {
             return true;
         }
         String u = text.toUpperCase(Locale.ENGLISH);
-        if (u.contains("/") || u.matches(".*\\d.*")) {
+        String withoutConnectors = u.replace("A/L", "").replace("A/P", "");
+        if (withoutConnectors.contains("/") || u.matches(".*\\d.*")) {
             return true;
         }
         return matchesAny(u,
@@ -320,15 +336,47 @@ public class PassportParser {
                 "AUTHORITY", "BEHORDE", "PASSPORT", "SEX", "GENDER", "SIGNATURE", "PLACE");
     }
 
+    private static boolean isFullNameLabel(String upper) {
+        if (upper == null) {
+            return false;
+        }
+        String norm = upper.trim().replaceAll("\\s+", " ");
+        String rnToM = norm.replace("RN", "M");
+        // Never confuse with Surname / Given names / First / Last / Middle name
+        if (norm.contains("SURNAME") || rnToM.contains("SUMAME")
+                || norm.contains("FAMILIENNAME")
+                || norm.contains("GIVEN") || norm.contains("FIRST")
+                || norm.contains("LAST") || norm.contains("MIDDLE")
+                || norm.contains("VORNAM") || norm.contains("VOMAM")
+                || norm.contains("PRENOM")) {
+            return false;
+        }
+        return norm.equals("NAMA/NAME")
+                || norm.equals("NAMA / NAME")
+                || norm.equals("NAMA")
+                || norm.equals("NAME")
+                || norm.equals("FULL NAME")
+                || norm.contains("NAMA/NAME")
+                || norm.contains("FULL NAME");
+    }
+
+    private static String normalizePrintedFullName(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String cleaned = raw.trim().replaceAll("\\s+", " ").toUpperCase(Locale.ENGLISH);
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
     private static String normalizeGender(String raw) {
         if (raw == null) {
             return null;
         }
         String u = raw.trim().toUpperCase(Locale.ENGLISH);
-        if ("M".equals(u) || "MALE".equals(u)) {
+        if ("M".equals(u) || "MALE".equals(u) || "L-M".equals(u) || "L/M".equals(u)) {
             return "M";
         }
-        if ("F".equals(u) || "FEMALE".equals(u)) {
+        if ("F".equals(u) || "FEMALE".equals(u) || "P-F".equals(u) || "P/F".equals(u)) {
             return "F";
         }
         return null;

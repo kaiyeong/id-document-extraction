@@ -2,7 +2,9 @@ package com.ubicompsystem.document.service;
 
 import com.ubicompsystem.document.model.DocumentExtractionRequest;
 import com.ubicompsystem.document.model.DocumentType;
+import com.ubicompsystem.document.model.MrzCandidate;
 import com.ubicompsystem.document.model.NormalizedDocument;
+import com.ubicompsystem.document.model.OcrTextBlock;
 import com.ubicompsystem.document.model.ProviderExtractionResult;
 import com.ubicompsystem.document.parser.MrzParseResult;
 import com.ubicompsystem.document.parser.MrzParser;
@@ -78,8 +80,9 @@ public class DocumentInterpretationService {
         List<Map<String, Object>> discrepancies = null;
         if (classification.getDocumentType() == DocumentType.PASSPORT
                 || classification.getDocumentType() == DocumentType.TRAVEL_DOCUMENT) {
+            List<OcrTextBlock> nonMrzBlocks = filterNonMrzBlocks(layout.getTextBlocks(), layout.getMrzCandidates());
             ParsedDocumentData visual = passportParser.parseVisualZone(layout.getTextBlocks());
-            ReconciliationOutcome outcome = reconciliationService.reconcile(visual, mrzResult);
+            ReconciliationOutcome outcome = reconciliationService.reconcile(visual, mrzResult, nonMrzBlocks);
             merged = outcome.getMergedData();
             discrepancies = outcome.getDiscrepancies();
         } else {
@@ -139,5 +142,27 @@ public class DocumentInterpretationService {
         }
 
         return doc;
+    }
+
+    private static List<OcrTextBlock> filterNonMrzBlocks(
+            List<OcrTextBlock> blocks, List<MrzCandidate> candidates) {
+        java.util.Set<String> mrzTexts = new java.util.HashSet<String>();
+        if (candidates != null) {
+            for (MrzCandidate c : candidates) {
+                if (c.getText() != null) {
+                    mrzTexts.add(c.getText().trim().toUpperCase());
+                }
+            }
+        }
+        List<OcrTextBlock> out = new java.util.ArrayList<OcrTextBlock>();
+        if (blocks != null) {
+            for (OcrTextBlock b : blocks) {
+                String t = b.getText() != null ? b.getText().trim().toUpperCase() : "";
+                if (!t.isEmpty() && !mrzTexts.contains(t) && !t.contains("<<")) {
+                    out.add(b);
+                }
+            }
+        }
+        return out;
     }
 }

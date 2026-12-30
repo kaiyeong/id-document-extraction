@@ -102,11 +102,6 @@ public class DocumentValidationService {
             data.setManualVerificationRequired(true);
         }
 
-        if (mrzResult != null && mrzResult.isNameSeparatorMissing()) {
-            reasons.add("MRZ_NAME_SEPARATOR_MISSING");
-            data.setManualVerificationRequired(true);
-        }
-
         if (mrzResult != null && mrzResult.isLengthMismatch()) {
             reasons.add("MRZ_LENGTH_MISMATCH");
             data.setManualVerificationRequired(true);

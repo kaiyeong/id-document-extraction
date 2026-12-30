@@ -1,6 +1,7 @@
 package com.ubicompsystem.document.service;
 
 import com.ubicompsystem.document.config.ServiceConfig;
+import com.ubicompsystem.document.model.OcrTextBlock;
 import com.ubicompsystem.document.normalizer.DocumentNumberNormalizer;
 import com.ubicompsystem.document.normalizer.NameNormalizer;
 import com.ubicompsystem.document.normalizer.NationalityNormalizer;
@@ -48,6 +49,13 @@ public class ProviderReconciliationService {
     }
 
     public ReconciliationOutcome reconcile(ParsedDocumentData visual, MrzParseResult mrz) {
+        return reconcile(visual, mrz, null);
+    }
+
+    public ReconciliationOutcome reconcile(
+            ParsedDocumentData visual,
+            MrzParseResult mrz,
+            List<OcrTextBlock> nonMrzBlocks) {
         ParsedDocumentData out = new ParsedDocumentData();
         out.setDocumentType(visual != null ? visual.getDocumentType() : "PASSPORT");
         if (visual != null) {
@@ -90,34 +98,78 @@ public class ProviderReconciliationService {
         // Reconcile combined given names (firstName + middleName) against visual given names
         // so two given names in MRZ ("ANNA" + "MARIA") match visual "ANNA MARIA" cleanly.
         if (mrz.isNameSeparatorMissing()) {
-            out.getReasons().add("MRZ_NAME_SEPARATOR_MISSING");
-            out.setManualVerificationRequired(true);
+            String visFull = visual != null ? visual.getFullName() : null;
             String visLast = visual != null ? visual.getLastName() : null;
             String visFirst = visual != null ? visual.getFirstName() : null;
             String visMiddle = visual != null ? visual.getMiddleName() : null;
             String rawZone = mrz.getRawNameZone();
-            if (visLast != null && visFirst != null && rawZone != null) {
-                String combined = (visLast + visFirst + (visMiddle != null ? visMiddle : "")).replaceAll("\\s+", "").toUpperCase();
-                if (combined.equals(rawZone.toUpperCase())) {
-                    double vlConf = visual.getFieldConfidences().get("lastName") != null
-                            ? visual.getFieldConfidences().get("lastName") : 0.70;
-                    double vfConf = visual.getFieldConfidences().get("firstName") != null
-                            ? visual.getFieldConfidences().get("firstName") : 0.70;
-                    out.setLastName(visLast);
-                    out.getFieldConfidences().put("lastName", vlConf);
-                    out.getFieldSources().put("lastName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
-                    out.setFirstName(visFirst);
-                    out.getFieldConfidences().put("firstName", vfConf);
-                    out.getFieldSources().put("firstName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
-                    if (visMiddle != null) {
-                        out.setMiddleName(visMiddle);
-                        out.getFieldConfidences().put("middleName", vfConf);
-                        out.getFieldSources().put("middleName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
-                    }
-                    out.setFullName(NameNormalizer.combineFullName(visFirst, visMiddle, visLast));
-                    out.getFieldConfidences().put("fullName", Math.min(vlConf, vfConf));
-                    out.getFieldSources().put("fullName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+            String mrzFull = mrz.getFullName();
+
+            if (visFull != null && !visFull.trim().isEmpty() && (visLast == null && visFirst == null)) {
+                // Single printed name field (e.g. Nama/Name): compare letters only
+                double vfConf = visual.getFieldConfidences().get("fullName") != null
+                        ? visual.getFieldConfidences().get("fullName") : 0.70;
+                String printedLetters = lettersOnly(visFull);
+                String mrzLetters = lettersOnly(rawZone != null ? rawZone : mrzFull);
+                out.setLastName(null);
+                out.setFirstName(null);
+                out.setMiddleName(null);
+                out.setFullName(visFull.trim());
+                if (!printedLetters.isEmpty() && printedLetters.equals(mrzLetters)) {
+                    out.getFieldConfidences().put("fullName", Math.max(vfConf, mrzConf));
+                    out.getFieldSources().put("fullName",
+                            mrz.isValid() ? "MRZ_AND_VISUAL_AGREEMENT" : "MRZ_UNVALIDATED_AND_VISUAL_AGREEMENT");
+                } else {
+                    double conflictConf = Math.min(vfConf, mrzConf) * 0.70;
+                    out.getFieldConfidences().put("fullName", conflictConf);
+                    out.getFieldSources().put("fullName", "RECONCILED_CONFLICT_VISUAL");
+                    outcome.getDiscrepancies().add(buildDiscrepancy(
+                            "fullName", "MRZ", mrzFull, "VISUAL", visFull.trim(),
+                            "VISUAL", visFull.trim()));
+                    out.getWarnings().add("Discrepancy between MRZ and visual zone for field 'fullName'.");
+                    out.getReasons().add("FIELD_DISCREPANCY");
+                    out.setManualVerificationRequired(true);
                 }
+            } else if (visLast != null && visFirst != null) {
+                // Surname and given names printed separately: keep today's behaviour
+                out.getReasons().add("MRZ_NAME_SEPARATOR_MISSING");
+                out.setManualVerificationRequired(true);
+                if (rawZone != null) {
+                    String combined = (visLast + visFirst + (visMiddle != null ? visMiddle : "")).replaceAll("\\s+", "").toUpperCase();
+                    if (combined.equals(rawZone.toUpperCase())) {
+                        double vlConf = visual.getFieldConfidences().get("lastName") != null
+                                ? visual.getFieldConfidences().get("lastName") : 0.70;
+                        double vfConf = visual.getFieldConfidences().get("firstName") != null
+                                ? visual.getFieldConfidences().get("firstName") : 0.70;
+                        out.setLastName(visLast);
+                        out.getFieldConfidences().put("lastName", vlConf);
+                        out.getFieldSources().put("lastName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+                        out.setFirstName(visFirst);
+                        out.getFieldConfidences().put("firstName", vfConf);
+                        out.getFieldSources().put("firstName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+                        if (visMiddle != null) {
+                            out.setMiddleName(visMiddle);
+                            out.getFieldConfidences().put("middleName", vfConf);
+                            out.getFieldSources().put("middleName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+                        }
+                        out.setFullName(NameNormalizer.combineFullName(visFirst, visMiddle, visLast));
+                        out.getFieldConfidences().put("fullName", Math.min(vlConf, vfConf));
+                        out.getFieldSources().put("fullName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+                    }
+                }
+            } else {
+                // No printed name read: return MRZ name as fullName with '<' as spaces and NAME_NOT_CONFIRMED
+                out.setLastName(null);
+                out.setFirstName(null);
+                out.setMiddleName(null);
+                if (mrzFull != null && !mrzFull.trim().isEmpty()) {
+                    out.setFullName(mrzFull);
+                    out.getFieldConfidences().put("fullName", mrz.isValid() ? mrzConf : mrzConf * 0.75);
+                    out.getFieldSources().put("fullName", mrz.isValid() ? "MRZ_PARSED_UNCHECKED" : "MRZ_UNVALIDATED");
+                }
+                out.getReasons().add("NAME_NOT_CONFIRMED");
+                out.getWarnings().add("Printed name was not read to confirm MRZ name; manual verification required.");
+                out.setManualVerificationRequired(true);
             }
         } else {
             reconcileGivenNames(visual, mrz, mrzConf, preferValidMrz, out, outcome);
@@ -136,11 +188,12 @@ public class ProviderReconciliationService {
                     mrz.getFullName(), mrzConf, mrz.isValid(), preferValidMrz, false, !nameComponentConflict, out, outcome));
 
             // Policy: a passport may be ACCEPTED only if the visual-zone surname was read
-            // and matches the MRZ surname (after normalization). Keep returning the MRZ surname.
+            // and matches the MRZ surname (after normalization), OR one complete OCR text block
+            // outside the MRZ equals the MRZ surname exactly (no fuzzy matching).
             if (!mrz.isLine1Missing() && mrz.getLastName() != null) {
                 String visLast = visual != null ? visual.getLastName() : null;
                 boolean hasVisualSurname = visLast != null && !visLast.trim().isEmpty();
-                if (!hasVisualSurname) {
+                if (!hasVisualSurname && !hasExactNonMrzSurnameBlock(nonMrzBlocks, mrz.getLastName())) {
                     out.getReasons().add("NAME_NOT_CONFIRMED");
                     out.getWarnings().add("Visual-zone surname was not read to confirm MRZ surname; manual verification required.");
                     out.setManualVerificationRequired(true);
@@ -531,6 +584,48 @@ public class ProviderReconciliationService {
         if ("lastName".equals(field)) return data.getLastName();
         if ("gender".equals(field)) return data.getGender();
         return null;
+    }
+
+    private static String lettersOnly(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replaceAll("[\\s</'\\-.]+", "").toUpperCase();
+    }
+
+    private static boolean hasExactNonMrzSurnameBlock(List<OcrTextBlock> nonMrzBlocks, String mrzSurname) {
+        if (nonMrzBlocks == null || nonMrzBlocks.isEmpty() || mrzSurname == null) {
+            return false;
+        }
+        String target = NameNormalizer.normalize(mrzSurname);
+        if (target == null || target.isEmpty()) {
+            return false;
+        }
+        // Never confirm using country codes or known country/label words
+        if (NationalityNormalizer.isIso3166Alpha3(target)) {
+            return false;
+        }
+        for (OcrTextBlock b : nonMrzBlocks) {
+            if (b.getText() == null) {
+                continue;
+            }
+            String cand = NameNormalizer.normalize(b.getText());
+            if (cand == null || cand.isEmpty()) {
+                continue;
+            }
+            if (cand.equals("PASSPORT") || cand.equals("REISEPASS") || cand.equals("MALAYSIA")
+                    || cand.equals("AUSTRIA") || cand.equals("SINGAPORE") || cand.equals("PHILIPPINES")
+                    || cand.equals("SURNAME") || cand.equals("SUMAME") || cand.equals("NAME") || cand.equals("NAMA")) {
+                continue;
+            }
+            if (NationalityNormalizer.isIso3166Alpha3(cand)) {
+                continue;
+            }
+            if (cand.equals(target)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean safeEquals(String a, String b) {

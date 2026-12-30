@@ -250,8 +250,10 @@ public class MrzLayoutSelectionTest {
             assertFalse("Must never be ACCEPTED for " + badLine1,
                     "ACCEPTED".equals(doc.getValidation().get("status")));
             List<String> reasons = (List<String>) doc.getValidation().get("reasons");
-            assertTrue("Expected MRZ_SINGLE_NAME_UNCONFIRMED or MRZ_NAME_SEPARATOR_MISSING for " + badLine1 + ", got " + reasons,
-                    reasons.contains("MRZ_SINGLE_NAME_UNCONFIRMED") || reasons.contains("MRZ_NAME_SEPARATOR_MISSING"));
+            assertTrue("Expected NAME_NOT_CONFIRMED, MRZ_SINGLE_NAME_UNCONFIRMED or MRZ_NAME_SEPARATOR_MISSING for " + badLine1 + ", got " + reasons,
+                    reasons.contains("NAME_NOT_CONFIRMED")
+                            || reasons.contains("MRZ_SINGLE_NAME_UNCONFIRMED")
+                            || reasons.contains("MRZ_NAME_SEPARATOR_MISSING"));
         }
     }
 
