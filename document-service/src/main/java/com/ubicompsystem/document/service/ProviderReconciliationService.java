@@ -120,12 +120,16 @@ public class ProviderReconciliationService {
                     out.getFieldSources().put("fullName",
                             mrz.isValid() ? "MRZ_AND_VISUAL_AGREEMENT" : "MRZ_UNVALIDATED_AND_VISUAL_AGREEMENT");
                 } else {
+                    boolean similar = isSimilarName(printedLetters, mrzLetters);
+                    String chosen = similar ? visFull.trim() : mrzFull;
+                    String chosenSrc = similar ? "VISUAL" : "MRZ";
+                    out.setFullName(chosen);
                     double conflictConf = Math.min(vfConf, mrzConf) * 0.70;
                     out.getFieldConfidences().put("fullName", conflictConf);
-                    out.getFieldSources().put("fullName", "RECONCILED_CONFLICT_VISUAL");
+                    out.getFieldSources().put("fullName", "RECONCILED_CONFLICT_" + chosenSrc);
                     outcome.getDiscrepancies().add(buildDiscrepancy(
                             "fullName", "MRZ", mrzFull, "VISUAL", visFull.trim(),
-                            "VISUAL", visFull.trim()));
+                            chosenSrc, chosen));
                     out.getWarnings().add("Discrepancy between MRZ and visual zone for field 'fullName'.");
                     out.getReasons().add("FIELD_DISCREPANCY");
                     out.setManualVerificationRequired(true);
@@ -172,6 +176,31 @@ public class ProviderReconciliationService {
                 out.setManualVerificationRequired(true);
             }
         } else {
+            // 1. Confirm by whole name: if one complete OCR block outside the MRZ has the exact
+            //    same letters as MRZ surname + given names (in either order, ignoring punctuation),
+            //    the name is confirmed. Use the MRZ split and ignore other visual name candidates.
+            boolean wholeNameConfirmed = !mrz.isLine1Missing()
+                    && mrz.getLastName() != null
+                    && hasExactNonMrzWholeNameBlock(nonMrzBlocks, mrz.getLastName(), mrz.getFirstName(), mrz.getMiddleName());
+            if (wholeNameConfirmed) {
+                out.setLastName(mrz.getLastName());
+                out.setFirstName(mrz.getFirstName());
+                out.setMiddleName(mrz.getMiddleName());
+                out.setFullName(NameNormalizer.combineFullName(mrz.getFirstName(), mrz.getMiddleName(), mrz.getLastName()));
+                String src = mrz.isValid() ? "MRZ_AND_VISUAL_AGREEMENT" : "MRZ_UNVALIDATED_AND_VISUAL_AGREEMENT";
+                out.getFieldConfidences().put("lastName", mrzConf);
+                out.getFieldSources().put("lastName", src);
+                if (mrz.getFirstName() != null) {
+                    out.getFieldConfidences().put("firstName", mrzConf);
+                    out.getFieldSources().put("firstName", src);
+                }
+                if (mrz.getMiddleName() != null) {
+                    out.getFieldConfidences().put("middleName", mrzConf);
+                    out.getFieldSources().put("middleName", src);
+                }
+                out.getFieldConfidences().put("fullName", mrzConf);
+                out.getFieldSources().put("fullName", src);
+            } else {
             // Handle MRZ with no '<' inside core (e.g. genuine single-name P<MYSSUKARNO<<<<...
             // OR collapsed '<<' like PPAUTSPECIMENMARIA) BEFORE field-by-field discrepancy checks
             // so matching printed names never create a false FIELD_DISCREPANCY or stale selectedValue.
@@ -285,6 +314,14 @@ public class ProviderReconciliationService {
                 }
             }
             }
+            }
+        }
+
+        // Guarantee lastName, firstName, middleName, and fullName always agree.
+        // Do not resurrect fullName when lastName was intentionally left null (e.g. missing << separator).
+        if (out.getLastName() != null) {
+            out.setFullName(NameNormalizer.combineFullName(
+                    out.getFirstName(), out.getMiddleName(), out.getLastName()));
         }
 
         // Cross-source containment guard: if lastName and firstName come from different sources
@@ -439,21 +476,26 @@ public class ProviderReconciliationService {
             return;
         }
 
-        // On a name discrepancy with a printed visual name, always return the printed name
-        // (Phase 3c rule: OCR often misreads I as T in the MRZ).
-        String selectedSource = "VISUAL";
-        String selectedValue = visCombined;
+        // On a name discrepancy with a printed visual name, return the printed name only when similar
+        // (edit distance <= 25% of longer name, letters only). Otherwise keep the MRZ name with REVIEW_REQUIRED.
+        boolean similarGiven = isSimilarName(lettersOnly(visCombined), lettersOnly(mrzCombined));
+        String selectedSource = similarGiven ? "VISUAL" : "MRZ";
+        String selectedValue = similarGiven ? visCombined : mrzCombined;
 
         outcome.getDiscrepancies().add(buildDiscrepancy(
                 "firstName", "MRZ", mrzCombined, "VISUAL", visCombined,
                 selectedSource, selectedValue));
 
         double conflictConf = Math.min(vc, mrzConf) * 0.70;
-        out.setFirstName(visFirst);
+        out.setFirstName(similarGiven ? visFirst : mrzFirst);
         out.getFieldConfidences().put("firstName", conflictConf);
         out.getFieldSources().put("firstName", "RECONCILED_CONFLICT_" + selectedSource);
-        if (visMiddle != null) {
+        if (similarGiven && visMiddle != null) {
             out.setMiddleName(visMiddle);
+            out.getFieldConfidences().put("middleName", conflictConf);
+            out.getFieldSources().put("middleName", "RECONCILED_CONFLICT_" + selectedSource);
+        } else if (!similarGiven && mrzMiddle != null) {
+            out.setMiddleName(mrzMiddle);
             out.getFieldConfidences().put("middleName", conflictConf);
             out.getFieldSources().put("middleName", "RECONCILED_CONFLICT_" + selectedSource);
         }
@@ -534,8 +576,9 @@ public class ProviderReconciliationService {
         boolean isNameField = "lastName".equals(fieldName) || "firstName".equals(fieldName)
                 || "middleName".equals(fieldName) || "fullName".equals(fieldName);
         if (isNameField) {
-            selectedSource = "VISUAL";
-            selectedValue = visualVal;
+            boolean similar = isSimilarName(lettersOnly(visualVal), lettersOnly(mrzVal));
+            selectedSource = similar ? "VISUAL" : "MRZ";
+            selectedValue = similar ? visualVal : mrzVal;
         } else if ("gender".equals(fieldName) || preferValidMrz || mrzConf >= vc) {
             selectedSource = "MRZ";
             selectedValue = mrzVal;
@@ -612,11 +655,62 @@ public class ProviderReconciliationService {
         return null;
     }
 
+    private static boolean isSimilarName(String aLetters, String bLetters) {
+        if (aLetters == null || bLetters == null || aLetters.isEmpty() || bLetters.isEmpty()) {
+            return false;
+        }
+        int maxLen = Math.max(aLetters.length(), bLetters.length());
+        return levenshtein(aLetters, bLetters) <= 0.25 * maxLen;
+    }
+
+    private static int levenshtein(String a, String b) {
+        int m = a.length(), n = b.length();
+        int[] prev = new int[n + 1];
+        int[] curr = new int[n + 1];
+        for (int j = 0; j <= n; j++) prev[j] = j;
+        for (int i = 1; i <= m; i++) {
+            curr[0] = i;
+            for (int j = 1; j <= n; j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                curr[j] = Math.min(Math.min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] tmp = prev;
+            prev = curr;
+            curr = tmp;
+        }
+        return prev[n];
+    }
+
+    private static boolean hasExactNonMrzWholeNameBlock(
+            List<OcrTextBlock> nonMrzBlocks, String mrzLast, String mrzFirst, String mrzMiddle) {
+        if (nonMrzBlocks == null || nonMrzBlocks.isEmpty() || mrzLast == null) {
+            return false;
+        }
+        String givenCombined = NameNormalizer.combineFullName(mrzFirst, mrzMiddle, null);
+        if (givenCombined == null || givenCombined.trim().isEmpty()) {
+            return false;
+        }
+        String lastL = lettersOnly(mrzLast);
+        String givenL = lettersOnly(givenCombined);
+        String order1 = lastL + givenL;
+        String order2 = givenL + lastL;
+        for (OcrTextBlock b : nonMrzBlocks) {
+            if (b.getText() == null) {
+                continue;
+            }
+            String cand = lettersOnly(b.getText());
+            if (!cand.isEmpty() && (cand.equals(order1) || cand.equals(order2))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String lettersOnly(String raw) {
         if (raw == null) {
             return "";
         }
-        return raw.replaceAll("[\\s</'\\-.]+", "").toUpperCase();
+        return raw.replaceAll("[\\s,</'\\-.]+", "").toUpperCase();
     }
 
     private static boolean hasExactNonMrzSurnameBlock(List<OcrTextBlock> nonMrzBlocks, String mrzSurname) {

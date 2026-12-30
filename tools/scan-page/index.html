@@ -131,7 +131,21 @@ const RETAKE = {LOW_CONFIDENCE_CRITICAL_FIELD:"Some details were hard to read.",
 const ERRORS = {DOCUMENT_NOT_RECOGNIZED:["RETAKE","We could not find a passport or ID in this photo."], IMAGE_QUALITY_TOO_LOW:["RETAKE","The photo is too blurry or too dark."],
   INVALID_IMAGE:["RETAKE","We can't open this file. Use a JPEG or PNG photo."], IMAGE_TOO_LARGE:["RETAKE","The photo is too large. Choose one under 10 MB."],
   UNSUPPORTED_DOCUMENT:["OTHER_DOCUMENT","We can't read this type of document. Please use your passport."]};
+const ACTIONS = ["CONFIRM","CHECK_AND_CORRECT","RETAKE","USE_OTHER_DOCUMENT","TRY_LATER"];
+const pick = (j, k) => [j, j && j.document, j && j.error].map(o => o && o[k]).find(x => x != null);
+// Use the service's own guestAction. The local rules are only a fallback for older versions.
 function decide(j){
+  const a = pick(j, "guestAction");
+  if (!ACTIONS.includes(a)) return local(j);
+  const d = j.document, why = (d && d.validation && d.validation.reasons) || [], e = ERRORS[j.error && j.error.code];
+  if (why.includes("EXPIRED") && $("allow-expired").checked) return local(j);
+  if (a === "CONFIRM") return ["CONFIRM","We read your document. Please check the details."];
+  if (a === "CHECK_AND_CORRECT") return ["CHECK","Please check the highlighted details and correct any mistakes."];
+  if (a === "RETAKE") return ["RETAKE", e ? e[1] : RETAKE[why.find(x => RETAKE[x])] || "The document could not be read."];
+  if (a === "USE_OTHER_DOCUMENT") return ["OTHER_DOCUMENT", why.includes("EXPIRED") ? "This document has expired. Please use a valid one." : e ? e[1] : "We can't use this document. Please use your passport."];
+  return ["TRY_LATER","The scanner is not available right now. Try again in a moment, or enter your details yourself."];
+}
+function local(j){
   const d = j && j.document;
   if (!d) return ERRORS[j && j.error && j.error.code] || ["TRY_LATER","The scanner is not available right now. Try again in a moment, or enter your details yourself."];
   const v = d.validation || {}, why = v.reasons || [];
@@ -143,7 +157,7 @@ function decide(j){
   return v.status === "ACCEPTED" ? ["CONFIRM","We read your document. Please check the details."] : ["CHECK","Please check the highlighted details and correct any mistakes."];
 }
 
-let stream = null, blob = null, shotUrl = null, tries = 0, last = null, original = {}, source = "SCAN", fromCamera = false, warning = "";
+let stream = null, blob = null, shotUrl = null, tries = 0, last = null, original = {}, source = "SCAN", fromCamera = false, warning = "", checkList = [];
 const kind = () => document.querySelector("[name=kind]:checked").value;
 function el(tag, text){ const e = document.createElement(tag); if (text != null) e.textContent = text; return e; }
 function step(id){
@@ -212,8 +226,9 @@ async function read(b){
   try { const r = await fetch("/extract", {method:"POST", body:f, headers:{"X-Scan-Code":code}}); http = "HTTP " + r.status; j = await r.json().catch(() => null); } catch (e) {}
   const [action, text] = decide(j), v = j && j.document && j.document.validation;
   if (j && j.document) last = j.document;
+  checkList = pick(j, "fieldsToCheck") || [];
   if (action === "RETAKE") tries++;
-  $("t-line").textContent = `Service: ${v ? v.status : j && j.error ? j.error.code : "no answer"}. Guest action: ${action}. Failed photos: ${tries} of ${MAX_TRIES}. ${((performance.now() - t) / 1000).toFixed(1)} s, ${http}, ${Math.round(b.size / 1024)} KB.`;
+  $("t-line").textContent = `Service: ${v ? v.status : j && j.error ? j.error.code : "no answer"}. Guest action: ${action} (${ACTIONS.includes(pick(j, "guestAction")) ? "service sent " + pick(j, "guestAction") : "page rules, service sent none"}). Failed photos: ${tries} of ${MAX_TRIES}. ${((performance.now() - t) / 1000).toFixed(1)} s, ${http}, ${Math.round(b.size / 1024)} KB.`;
   $("t-why").replaceChildren(...((v && v.reasons) || []).map(r => el("li", r)));
   $("t-raw").hidden = !j; $("t-raw").textContent = j ? JSON.stringify(j, null, 2) : "";
   if (action === "CONFIRM" || action === "CHECK") return form(last, action, text);
@@ -235,6 +250,7 @@ function form(doc, mode, text){
     ["dateOfBirth","Date of birth", d.dateOfBirth, false, true, "date"],
     ["gender","Gender", d.gender, false, true, "gender"],
     ...(passport ? [["issueDate","Date of issue", d.issueDate, false, false, "date"],["expiryDate","Date of expiry", d.expiryDate, why.includes("EXPIRED"), true, "date"]] : [])];
+  const ask = new Set((pick({document:doc}, "fieldsToCheck") || checkList).flatMap(k => k === "firstName" || k === "middleName" ? ["givenNames","fullName"] : k === "lastName" ? ["lastName","fullName"] : k === "fullName" ? ["fullName","lastName","givenNames"] : [k]));
   original = {};
   $("fields").replaceChildren(...list.map(([key, label, value, check, need, type]) => {
     const w = el("div"), l = el("label", label), i = el(type === "gender" || type === "country" ? "select" : "input");
@@ -246,7 +262,7 @@ function form(doc, mode, text){
       for (const [v, t] of [["","Choose"], ...opts]) { const o = el("option", t); o.value = v; i.append(o); }
     } else { i.type = type || "text"; i.autocomplete = "off"; if (!type) i.autocapitalize = "characters"; }
     i.value = value || ""; i.dataset.need = need ? "1" : ""; i.dataset.label = label.split(",")[0].toLowerCase(); original[key] = i.value;
-    const mark = check || (all && need); w.className = "field" + (mark ? " check" : ""); w.append(l, i);
+    const mark = check || ask.has(key) || (all && need); w.className = "field" + (mark ? " check" : ""); w.append(l, i);
     if (mark) w.append(el("small", i.value ? "Please compare with your document" : "Please fill this in"));
     return w;
   }));
@@ -275,7 +291,7 @@ $("form").onsubmit = e => {
   step("s-done");
 };
 $("open").onclick = () => { if (agreed()) { warning = ""; camera(); } };
-$("manual").onclick = () => { last = null; form(null, "MANUAL", "Enter the details as shown on your document. The hotel will check it when you arrive."); };
+$("manual").onclick = () => { last = null; checkList = []; form(null, "MANUAL", "Enter the details as shown on your document. The hotel will check it when you arrive."); };
 $("rescan").onclick = () => { tries = Math.min(tries, MAX_TRIES - 1); warning = ""; step("s-start"); if ($("agree").checked && fromCamera) camera(); };
 $("restart").onclick = () => location.reload();
 $("close").onclick = () => { warning = ""; step("s-start"); };

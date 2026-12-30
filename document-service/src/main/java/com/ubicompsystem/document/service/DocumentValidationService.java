@@ -69,8 +69,24 @@ public class DocumentValidationService {
             data.setDateOfBirth(null);
             data.setManualVerificationRequired(true);
         }
-        if (data.getIssueDate() != null && !DateNormalizer.isValidIsoDate(data.getIssueDate())) {
-            warnings.add("Invalid issueDate format (expected yyyy-MM-dd).");
+        if (data.getIssueDate() != null) {
+            if (!DateNormalizer.isValidIsoDate(data.getIssueDate())) {
+                warnings.add("Invalid issueDate format (expected yyyy-MM-dd); returned as null.");
+                data.setIssueDate(null);
+            } else {
+                LocalDate issue = LocalDate.parse(data.getIssueDate());
+                boolean invalidIssue = issue.isAfter(LocalDate.now());
+                if (!invalidIssue && data.getExpiryDate() != null && DateNormalizer.isValidIsoDate(data.getExpiryDate())) {
+                    LocalDate expForCheck = LocalDate.parse(data.getExpiryDate());
+                    if (!issue.isBefore(expForCheck)) {
+                        invalidIssue = true;
+                    }
+                }
+                if (invalidIssue) {
+                    warnings.add("Issue date is in the future or not before expiry date; returned as null.");
+                    data.setIssueDate(null);
+                }
+            }
         }
         if (data.getExpiryDate() != null) {
             if (!DateNormalizer.isValidIsoDate(data.getExpiryDate())) {

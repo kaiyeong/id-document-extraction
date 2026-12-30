@@ -25,8 +25,13 @@ public class PassportParser {
             return data;
         }
 
+        java.util.Set<OcrTextBlock> excludedAlias = findExcludedAliasBlocks(blocks);
+
         for (int i = 0; i < blocks.size(); i++) {
             OcrTextBlock block = blocks.get(i);
+            if (excludedAlias.contains(block)) {
+                continue;
+            }
             String raw = block.getText() != null ? block.getText().trim() : "";
             if (raw.isEmpty()) {
                 continue;
@@ -42,9 +47,30 @@ public class PassportParser {
                 continue;
             }
 
+            // Combined label: e.g. "./Name(Sumame.Given names)" -> "LIN,MEI-HUA" (split only at the comma)
+            if (isCombinedSurnameGivenLabel(upper)) {
+                OcrTextBlock combinedBlock = findCombinedNameValueBlock(blocks, i, excludedAlias);
+                if (combinedBlock != null && combinedBlock.getText() != null) {
+                    String val = combinedBlock.getText().trim();
+                    int commaIdx = val.indexOf(',');
+                    if (commaIdx > 0 && commaIdx < val.length() - 1) {
+                        String sPart = val.substring(0, commaIdx).trim();
+                        String gPart = val.substring(commaIdx + 1).trim();
+                        double cc = combinedBlock.getConfidence();
+                        if (!isLabelLike(sPart) && !isInvalidVisualName(sPart, combinedBlock, block)) {
+                            setFieldIfAbsent(data, "lastName", NameNormalizer.normalize(sPart), cc);
+                        }
+                        if (!isLabelLike(gPart) && !isInvalidVisualName(gPart, combinedBlock, block)) {
+                            setFieldIfAbsent(data, "firstName", NameNormalizer.normalize(gPart.replace('-', ' ')), cc);
+                        }
+                    }
+                }
+                continue;
+            }
+
             // Handle "LABEL" followed by value spatially below it (or next block if no bounding box)
             OcrTextBlock valueBlock = findValueBlockForLabel(blocks, i);
-            String nextVal = (valueBlock != null && valueBlock.getText() != null)
+            String nextVal = (valueBlock != null && !excludedAlias.contains(valueBlock) && valueBlock.getText() != null)
                     ? valueBlock.getText().trim()
                     : null;
             double nextConf = (valueBlock != null) ? valueBlock.getConfidence() : block.getConfidence();
@@ -91,17 +117,20 @@ public class PassportParser {
                     if (iso != null) {
                         setFieldIfAbsent(data, "nationality", iso, nextConf);
                     }
-                } else if (matchesAny(upper, "DATE OF BIRTH", "DATE-OF BIRTH", "GEBURTSDATUM")) {
+                } else if (matchesAny(upper, "DATE OF BIRTH", "DATE-OF BIRTH", "GEBURTSDATUM")
+                        || matchesFuzzyDateLabel(upper, "DATE OF BIRTH")) {
                     String isoDate = DateNormalizer.normalizeVisualDate(nextVal);
                     if (isoDate != null) {
                         setFieldIfAbsent(data, "dateOfBirth", isoDate, nextConf);
                     }
-                } else if (matchesAny(upper, "DATE OF EXPIRY", "DATE OF EXPIR", "DARE OT EXPIR", "GULTIG BIS", "GOLTIG BIS")) {
+                } else if (matchesAny(upper, "DATE OF EXPIRY", "DATE OF EXPIR", "DARE OT EXPIR", "GULTIG BIS", "GOLTIG BIS")
+                        || matchesFuzzyDateLabel(upper, "DATE OF EXPIRY")) {
                     String isoDate = DateNormalizer.normalizeVisualDate(nextVal);
                     if (isoDate != null) {
                         setFieldIfAbsent(data, "expiryDate", isoDate, nextConf);
                     }
-                } else if (matchesAny(upper, "DATE OF ISSUE", "DATE OFISSUE", "AUSSTELLUNGSDATUM", "TARIKH DIKELUARKAN")) {
+                } else if (matchesAny(upper, "DATE OF ISSUE", "DATE OFISSUE", "AUSSTELLUNGSDATUM", "TARIKH DIKELUARKAN")
+                        || matchesFuzzyDateLabel(upper, "DATE OF ISSUE")) {
                     String isoDate = DateNormalizer.normalizeVisualDate(nextVal);
                     if (isoDate != null) {
                         setFieldIfAbsent(data, "issueDate", isoDate, nextConf);
@@ -334,6 +363,91 @@ public class PassportParser {
                 "DATE", "BIRTH", "GEBURT", "EXPIR", "ISSUE", "AUSSTELL",
                 "NATIONALITY", "STAATSANGE", "CITIZENSHIP", "NATIO",
                 "AUTHORITY", "BEHORDE", "PASSPORT", "SEX", "GENDER", "SIGNATURE", "PLACE");
+    }
+
+    public static java.util.Set<OcrTextBlock> findExcludedAliasBlocks(List<OcrTextBlock> blocks) {
+        java.util.Set<OcrTextBlock> excluded = new java.util.HashSet<OcrTextBlock>();
+        if (blocks == null || blocks.isEmpty()) {
+            return excluded;
+        }
+        for (int i = 0; i < blocks.size(); i++) {
+            OcrTextBlock b = blocks.get(i);
+            String u = b.getText() != null ? b.getText().trim().toUpperCase(Locale.ENGLISH) : "";
+            String compact = u.replaceAll("[^A-Z]", "");
+            if (compact.contains("ALSOKNOWNAS") || compact.contains("ASOKNOWNAS")) {
+                excluded.add(b);
+                OcrTextBlock val = findValueBlockForLabel(blocks, i);
+                if (val != null) {
+                    excluded.add(val);
+                }
+            }
+        }
+        return excluded;
+    }
+
+    private static boolean isCombinedSurnameGivenLabel(String upper) {
+        String rnToM = upper.replace("RN", "M");
+        boolean hasSurname = upper.contains("SURNAME") || rnToM.contains("SUMAME");
+        boolean hasGiven = upper.contains("GIVEN") || upper.contains("PRENOM") || upper.contains("VORNAM") || upper.contains("VOMAM");
+        return hasSurname && hasGiven;
+    }
+
+    private static OcrTextBlock findCombinedNameValueBlock(
+            List<OcrTextBlock> blocks, int labelIdx, java.util.Set<OcrTextBlock> excludedAlias) {
+        for (int j = labelIdx + 1; j < Math.min(blocks.size(), labelIdx + 4); j++) {
+            OcrTextBlock cand = blocks.get(j);
+            if (excludedAlias.contains(cand) || cand.getText() == null) {
+                continue;
+            }
+            String t = cand.getText().trim();
+            if (t.isEmpty() || isLabelLike(t)) {
+                continue;
+            }
+            if (t.contains(",")) {
+                return cand;
+            }
+            // Skip single stray misread characters (e.g. Chinese chars misread as "M")
+            String letters = t.replaceAll("[^A-Za-z]", "");
+            if (letters.length() >= 2) {
+                return cand;
+            }
+        }
+        return findValueBlockForLabel(blocks, labelIdx);
+    }
+
+    private static boolean matchesFuzzyDateLabel(String upper, String target) {
+        String cleaned = upper.replaceAll("^[^A-Z]+", "").replaceAll("[^A-Z\\s]", " ").replaceAll("\\s+", " ").trim();
+        if (cleaned.isEmpty()) {
+            return false;
+        }
+        String cand = cleaned.replace(" ", "");
+        String tgt = target.replace(" ", "");
+        if (Math.abs(cand.length() - tgt.length()) > 2) {
+            // Also check prefix (e.g. "DATC OF CXPI" vs "DATE OF EXPIRY")
+            if (cand.length() >= tgt.length() - 2 && cand.length() <= tgt.length()) {
+                return levenshteinDist(cand, tgt.substring(0, Math.min(tgt.length(), cand.length()))) <= 2;
+            }
+            return false;
+        }
+        return levenshteinDist(cand, tgt) <= 2;
+    }
+
+    private static int levenshteinDist(String a, String b) {
+        int m = a.length(), n = b.length();
+        int[] prev = new int[n + 1];
+        int[] curr = new int[n + 1];
+        for (int j = 0; j <= n; j++) prev[j] = j;
+        for (int i = 1; i <= m; i++) {
+            curr[0] = i;
+            for (int j = 1; j <= n; j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                curr[j] = Math.min(Math.min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] tmp = prev;
+            prev = curr;
+            curr = tmp;
+        }
+        return prev[n];
     }
 
     private static boolean isFullNameLabel(String upper) {

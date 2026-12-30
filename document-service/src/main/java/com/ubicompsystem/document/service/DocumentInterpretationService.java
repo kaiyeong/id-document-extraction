@@ -154,11 +154,12 @@ public class DocumentInterpretationService {
                 }
             }
         }
+        java.util.Set<OcrTextBlock> excludedAlias = PassportParser.findExcludedAliasBlocks(blocks);
         List<OcrTextBlock> out = new java.util.ArrayList<OcrTextBlock>();
         if (blocks != null) {
             for (OcrTextBlock b : blocks) {
                 String t = b.getText() != null ? b.getText().trim().toUpperCase() : "";
-                if (!t.isEmpty() && !mrzTexts.contains(t) && !t.contains("<<")) {
+                if (!t.isEmpty() && !mrzTexts.contains(t) && !t.contains("<<") && !excludedAlias.contains(b)) {
                     out.add(b);
                 }
             }
