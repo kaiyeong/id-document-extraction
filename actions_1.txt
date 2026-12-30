@@ -1,21 +1,21 @@
-CHECK_AND_CORRECT   chinese__sideways.jpg                None ['MRZ_OCR_CORRECTED_UNCHECKED']
-CONFIRM             chinese__tilt.jpg                    None []
-CHECK_AND_CORRECT   chinese__upright.jpg                 ['fullName'] ['FIELD_DISCREPANCY', 'LOW_CONFIDENCE_CRITICAL_FIELD']
-CONFIRM             indian__sideways.jpg                 None []
-CONFIRM             indian__tilt.jpg                     None []
-CONFIRM             indian__upright.jpg                  None []
-CONFIRM             malay_f__sideways.jpg                None []
-CONFIRM             malay_f__tilt.jpg                    None []
-CHECK_AND_CORRECT   malay_f__upright.jpg                 ['fullName'] ['FIELD_DISCREPANCY', 'LOW_CONFIDENCE_CRITICAL_FIELD']
-CONFIRM             malay_m__sideways.jpg                None []
-CONFIRM             malay_m__tilt.jpg                    None []
-CONFIRM             malay_m__upright.jpg                 None []
-CHECK_AND_CORRECT   mismatch__sideways.jpg               ['fullName'] ['FIELD_DISCREPANCY', 'LOW_CONFIDENCE_CRITICAL_FIELD']
-CHECK_AND_CORRECT   mismatch__tilt.jpg                   ['fullName'] ['FIELD_DISCREPANCY', 'LOW_CONFIDENCE_CRITICAL_FIELD']
-CHECK_AND_CORRECT   mismatch__upright.jpg                ['fullName'] ['FIELD_DISCREPANCY', 'LOW_CONFIDENCE_CRITICAL_FIELD']
-CHECK_AND_CORRECT   no_printed_name__sideways.jpg        ['fullName'] ['NAME_NOT_CONFIRMED']
-CHECK_AND_CORRECT   no_printed_name__tilt.jpg            ['fullName'] ['NAME_NOT_CONFIRMED']
-CHECK_AND_CORRECT   no_printed_name__upright.jpg         ['fullName'] ['NAME_NOT_CONFIRMED']
+None                chinese__sideways.jpg                None None
+None                chinese__tilt.jpg                    None None
+None                chinese__upright.jpg                 None None
+None                indian__sideways.jpg                 None None
+None                indian__tilt.jpg                     None None
+None                indian__upright.jpg                  None None
+None                malay_f__sideways.jpg                None None
+None                malay_f__tilt.jpg                    None None
+None                malay_f__upright.jpg                 None None
+None                malay_m__sideways.jpg                None None
+None                malay_m__tilt.jpg                    None None
+None                malay_m__upright.jpg                 None None
+None                mismatch__sideways.jpg               None None
+None                mismatch__tilt.jpg                   None None
+None                mismatch__upright.jpg                None None
+None                no_printed_name__sideways.jpg        None None
+None                no_printed_name__tilt.jpg            None None
+None                no_printed_name__upright.jpg         None None
 RETAKE              aut_perspective.jpg                  ['firstName', 'lastName', 'fullName', 'nationality', 'issuingCountry', 'gender', 'expiryDate'] ['VISUAL_NAME_REJECTED_LABEL', 'LOW_CONFIDENCE_CRITICAL_FIELD', 'MRZ_LENGTH_MISMATCH']
 CHECK_AND_CORRECT   aut_phone_like.jpg                   ['lastName', 'firstName', 'fullName'] ['MRZ_REFINE_MISMATCH']
 RETAKE              aut_tilt_minus7.jpg                  ['nationality', 'dateOfBirth', 'gender', 'expiryDate', 'fullName'] ['LOW_CONFIDENCE_CRITICAL_FIELD', 'MISSING_REQUIRED_FIELD', 'MRZ_LINE1_MISSING', 'MRZ_LENGTH_MISMATCH']

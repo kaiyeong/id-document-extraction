@@ -10,6 +10,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Single authoritative mapping from extraction results and errors to {@code guestAction}
@@ -42,6 +44,10 @@ public final class GuestActionResolver {
             "NRIC_CHECK_LETTER_FAILED",
             "NRIC_OCR_AMBIGUOUS_DIGIT"
     ));
+
+    private static final Pattern UNCHECKED_CORRECTION_WARNING_PATTERN = Pattern.compile(
+            "MRZ OCR character correction applied to unchecked field '([a-zA-Z]+)'"
+    );
 
     private static final Set<ErrorCode> TRY_LATER_ERRORS = new HashSet<ErrorCode>(Arrays.asList(
             ErrorCode.PROVIDER_UNAVAILABLE,
@@ -113,6 +119,12 @@ public final class GuestActionResolver {
 
         List<String> fieldsToCheck = collectFieldsToCheck(doc, reasons, discrepancies);
         String action = computeAction(doc, status, reasons, discrepancies);
+        if (ACTION_CHECK_AND_CORRECT.equals(action) && fieldsToCheck.isEmpty()) {
+            addPresentNameFields(doc, fieldsToCheck);
+            if (fieldsToCheck.isEmpty()) {
+                fieldsToCheck.add("fullName");
+            }
+        }
         return new Result(action, fieldsToCheck);
     }
 
@@ -267,7 +279,64 @@ public final class GuestActionResolver {
         if (reasons.contains("MRZ_LINE1_MISSING")) {
             fields.add("fullName");
         }
+
+        // MRZ_OCR_CORRECTED_UNCHECKED: list corrected fields (from mrz.ocrCorrections or warning text),
+        // falling back to name fields that have a value if the field name is not known.
+        if (reasons.contains("MRZ_OCR_CORRECTED_UNCHECKED")) {
+            Set<String> corrected = extractCorrectedFields(doc);
+            if (!corrected.isEmpty()) {
+                fields.addAll(corrected);
+            } else {
+                addPresentNameFields(doc, fields);
+            }
+        }
+
+        // Always include every required field that is null.
+        if (!notBlank(doc.getDocumentNumber())) {
+            fields.add("documentNumber");
+        }
+        if (!notBlank(doc.getLastName()) && !notBlank(doc.getFullName())) {
+            fields.add("fullName");
+        }
         return new ArrayList<String>(fields);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> extractCorrectedFields(NormalizedDocument doc) {
+        Set<String> out = new LinkedHashSet<String>();
+        if (doc.getMrz() != null && doc.getMrz().get("ocrCorrections") instanceof Map) {
+            Map<Object, Object> corr = (Map<Object, Object>) doc.getMrz().get("ocrCorrections");
+            for (Object key : corr.keySet()) {
+                if (key instanceof String && notBlank((String) key)) {
+                    out.add((String) key);
+                }
+            }
+        }
+        if (out.isEmpty() && doc.getValidation() != null) {
+            List<String> warnings = asStringList(doc.getValidation().get("warnings"));
+            for (String w : warnings) {
+                Matcher m = UNCHECKED_CORRECTION_WARNING_PATTERN.matcher(w);
+                if (m.find()) {
+                    out.add(m.group(1));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addPresentNameFields(NormalizedDocument doc, java.util.Collection<String> target) {
+        if (notBlank(doc.getLastName())) {
+            target.add("lastName");
+        }
+        if (notBlank(doc.getFirstName())) {
+            target.add("firstName");
+        }
+        if (notBlank(doc.getMiddleName())) {
+            target.add("middleName");
+        }
+        if (notBlank(doc.getFullName())) {
+            target.add("fullName");
+        }
     }
 
     private static String asString(Object o) {

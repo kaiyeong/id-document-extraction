@@ -246,6 +246,62 @@ public class GuestActionResolverTest {
         assertEquals("CHECK_AND_CORRECT", GuestActionResolver.resolve(doc).getGuestAction());
     }
 
+    @Test
+    public void checkAndCorrectNeverHasEmptyFieldsToCheckAndIncludesCorrectedAndNullRequiredFields() {
+        // 1. MRZ_OCR_CORRECTED_UNCHECKED with known corrected field in warning (non-debug mode)
+        NormalizedDocument correctedFromWarn = buildDoc(
+                "REVIEW_REQUIRED",
+                Collections.singletonList("MRZ_OCR_CORRECTED_UNCHECKED"),
+                Collections.<Map<String, Object>>emptyList(),
+                "ANNA MARIA ERIKSSON", "ERIKSSON", "ANNA", "UTO");
+        correctedFromWarn.setDocumentNumber("L898902C3");
+        correctedFromWarn.getValidation().put("warnings", Collections.singletonList(
+                "MRZ OCR character correction applied to unchecked field 'issuingCountry'; manual verification recommended."));
+        GuestActionResolver.Result corrRes = GuestActionResolver.resolve(correctedFromWarn);
+        assertEquals("CHECK_AND_CORRECT", corrRes.getGuestAction());
+        assertTrue("Expected issuingCountry in " + corrRes.getFieldsToCheck(),
+                corrRes.getFieldsToCheck().contains("issuingCountry"));
+
+        // 2. MRZ_OCR_CORRECTED_UNCHECKED with unknown corrected field -> fallback to non-null name fields
+        NormalizedDocument unknownCorr = buildDoc(
+                "REVIEW_REQUIRED",
+                Collections.singletonList("MRZ_OCR_CORRECTED_UNCHECKED"),
+                Collections.<Map<String, Object>>emptyList(),
+                "MARIA SPECIMEN", "SPECIMEN", "MARIA", "AUT");
+        unknownCorr.setDocumentNumber("AP1234567");
+        GuestActionResolver.Result unkCorrRes = GuestActionResolver.resolve(unknownCorr);
+        assertEquals("CHECK_AND_CORRECT", unkCorrRes.getGuestAction());
+        assertFalse("fieldsToCheck must never be empty for CHECK_AND_CORRECT",
+                unkCorrRes.getFieldsToCheck().isEmpty());
+        assertTrue(unkCorrRes.getFieldsToCheck().contains("lastName"));
+        assertTrue(unkCorrRes.getFieldsToCheck().contains("fullName"));
+
+        // 3. Unknown future reason code with all fields present -> still non-empty fieldsToCheck
+        NormalizedDocument futureReason = buildDoc(
+                "REVIEW_REQUIRED",
+                Collections.singletonList("SOME_FUTURE_REASON"),
+                Collections.<Map<String, Object>>emptyList(),
+                "MARIA SPECIMEN", "SPECIMEN", "MARIA", "AUT");
+        futureReason.setDocumentNumber("AP1234567");
+        GuestActionResolver.Result futureRes = GuestActionResolver.resolve(futureReason);
+        assertEquals("CHECK_AND_CORRECT", futureRes.getGuestAction());
+        assertFalse("fieldsToCheck must never be empty for CHECK_AND_CORRECT",
+                futureRes.getFieldsToCheck().isEmpty());
+
+        // 4. Required null fields always included (passport with no lastName and no fullName -> fullName)
+        NormalizedDocument missingNames = buildDoc(
+                "REVIEW_REQUIRED",
+                Collections.singletonList("MISSING_REQUIRED_FIELD"),
+                Collections.<Map<String, Object>>emptyList(),
+                null, null, null, "AUT");
+        missingNames.setDocumentNumber(null);
+        GuestActionResolver.Result missRes = GuestActionResolver.resolve(missingNames);
+        assertTrue("Expected documentNumber in " + missRes.getFieldsToCheck(),
+                missRes.getFieldsToCheck().contains("documentNumber"));
+        assertTrue("Expected fullName in " + missRes.getFieldsToCheck(),
+                missRes.getFieldsToCheck().contains("fullName"));
+    }
+
     private static NormalizedDocument buildDoc(
             String status,
             List<String> reasons,
