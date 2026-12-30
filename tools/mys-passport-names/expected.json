@@ -1,0 +1,56 @@
+{
+ "malay_f": {
+  "documentNumber": "A00001234",
+  "nationality": "MYS",
+  "dateOfBirth": "1990-02-15",
+  "gender": "F",
+  "expiryDate": "2031-08-07",
+  "issueDate": "2026-08-08",
+  "fullName": "AINA CONTOH BINTI UJIAN"
+ },
+ "malay_m": {
+  "documentNumber": "A00002234",
+  "nationality": "MYS",
+  "dateOfBirth": "1990-02-15",
+  "gender": "M",
+  "expiryDate": "2031-08-07",
+  "issueDate": "2026-08-08",
+  "fullName": "HAKIM CONTOH BIN UJIAN"
+ },
+ "chinese": {
+  "documentNumber": "A00003234",
+  "nationality": "MYS",
+  "dateOfBirth": "1990-02-15",
+  "gender": "M",
+  "expiryDate": "2031-08-07",
+  "issueDate": "2026-08-08",
+  "fullName": "TAN CONTOH MING"
+ },
+ "indian": {
+  "documentNumber": "A00004234",
+  "nationality": "MYS",
+  "dateOfBirth": "1990-02-15",
+  "gender": "M",
+  "expiryDate": "2031-08-07",
+  "issueDate": "2026-08-08",
+  "fullName": "KUMAR CONTOH A/L UJIAN"
+ },
+ "mismatch": {
+  "documentNumber": "A00005234",
+  "nationality": "MYS",
+  "dateOfBirth": "1990-02-15",
+  "gender": "F",
+  "expiryDate": "2031-08-07",
+  "issueDate": "2026-08-08",
+  "fullName": "AINA CONTOH BINTI UJIAN"
+ },
+ "no_printed_name": {
+  "documentNumber": "A00006234",
+  "nationality": "MYS",
+  "dateOfBirth": "1990-02-15",
+  "gender": "F",
+  "expiryDate": "2031-08-07",
+  "issueDate": "2026-08-08",
+  "fullName": null
+ }
+}
