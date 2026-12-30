@@ -22,9 +22,14 @@ Apply the first rule that matches:
 2. `UNSUPPORTED_DOCUMENT`, or reason `EXPIRED`: `USE_OTHER_DOCUMENT`.
 3. `DOCUMENT_NOT_RECOGNIZED`, `IMAGE_QUALITY_TOO_LOW`, `INVALID_IMAGE`, `IMAGE_TOO_LARGE`, or status `REJECTED`: `RETAKE`.
 4. Any of these reasons: `RETAKE`.
-   `LOW_CONFIDENCE_CRITICAL_FIELD`, `LOW_CLASSIFICATION_CONFIDENCE`, `MISSING_REQUIRED_FIELD`, `INVALID_DATE_FORMAT`, `IC_DATE_INVALID`, `MRZ_LINE1_MISSING`, `MRZ_LENGTH_MISMATCH`, `MRZ_CHECKSUM_FAILED`, `FIELD_DISCREPANCY`, `GENDER_PARITY_CONFLICT`, `NRIC_CHECK_LETTER_FAILED`, `NRIC_OCR_AMBIGUOUS_DIGIT`
+   `LOW_CONFIDENCE_CRITICAL_FIELD`, `LOW_CLASSIFICATION_CONFIDENCE`, `MISSING_REQUIRED_FIELD`, `INVALID_DATE_FORMAT`, `IC_DATE_INVALID`, `MRZ_LINE1_MISSING`, `MRZ_LENGTH_MISMATCH`, `MRZ_CHECKSUM_FAILED`, `GENDER_PARITY_CONFLICT`, `NRIC_CHECK_LETTER_FAILED`, `NRIC_OCR_AMBIGUOUS_DIGIT`
+   - `FIELD_DISCREPANCY`:
+     - Only name fields (`lastName`, `firstName`, `middleName`, `fullName`) differ and a printed name was read: `CHECK_AND_CORRECT` (return the printed name and add those fields to `fieldsToCheck`).
+     - Any other field differs (e.g. `documentNumber`, `nationality`, dates, `gender`), or no printed name was read: `RETAKE`.
 5. Status `ACCEPTED`: `CONFIRM`.
 6. Everything else, including any reason not listed here: `CHECK_AND_CORRECT`.
+
+When the MRZ name has lost its `<<` (e.g. `SPECIMENMARIA`) and the printed surname and given names joined together have the same letters (`SPECIMEN` + `MARIA`), do not report `FIELD_DISCREPANCY`; keep `MRZ_NAME_SEPARATOR_MISSING` and `REVIEW_REQUIRED`, with `guestAction: CHECK_AND_CORRECT`. The `discrepancies` list must always match the returned document fields.
 
 A missing nationality on NRIC or PhilSys (`NATIONALITY_NOT_DETERMINED`) is not printed on the card, so it must never cause `RETAKE` by itself.
 

@@ -2,7 +2,7 @@
 
 **Current phase:** Phase 3 and Phase 3b complete, approved 2026-12-29 (do not start Phase 4 until instructed)
 **Next phase:** Phase 4 (Gemini Vision)
-**Last test run:** 2026-12-30 — Java: **106 JUnit tests in 13 classes** (`0` failures, `0` errors); Python: **38 pytest passed** (including `real_model`, `10.77s`, `0` failed, `0` skipped, `0` deselected)
+**Last test run:** 2026-12-30 — Java: **112 JUnit tests in 14 classes** (`0` failures, `0` errors); Python: **38 pytest passed** (including `real_model`, `47.09s`, `0` failed, `0` skipped, `0` deselected)
 
 ## Phase tracker
 
@@ -12,6 +12,7 @@
 | 2 | Java 8 service + dev compose | Complete | `mvn -B clean test package` passed (`document-service.war`, 7.6M); Docker Compose build passed | 21 JUnit tests passed (1.843s); Compose E2E extract, health, token auth (401/200), timeout/unavailable, and recovery verified |
 | 3 | Document interpretation | complete, approved 2026-12-29 | `mvn -B clean test package` passed (13 test classes); Docker Compose rebuilt | 2026-12-30: **106 JUnit tests in 13 classes** (`0` fail); **38 pytest passed** (including `real_model`, `10.77s`); `run_holdout.py`: OK 13 / WEAK 4 / FAIL 0; `run_mykad.py`: OK 18 / WEAK 6 / FAIL 0 |
 | 3b | SGP NRIC, PHL PhilSys & header fallback | complete, approved 2026-12-29 | `mvn -B clean test package` passed (13 test classes); Docker Compose rebuilt | 2026-12-30: **106 JUnit tests in 13 classes** (`0` fail); **38 pytest passed** (including `real_model`, `10.77s`) |
+| 3c | Guest action (`guestAction`, `fieldsToCheck`) | Complete, awaiting approval | `mvn -B clean test package` passed (14 test classes); Docker Compose rebuilt | 2026-12-30: **112 JUnit tests in 14 classes** (`0` fail); **38 pytest passed** (including `real_model`, `47.09s`); `run_holdout.py`: OK 13 / WEAK 4 / FAIL 0; `run_mykad.py`: OK 18 / WEAK 6 / FAIL 0 |
 | 4 | Gemini Vision | Not started | - | - |
 | 5 | Other providers | Not started | - | - |
 | 6 | Full Docker deployment | Not started | - | - |

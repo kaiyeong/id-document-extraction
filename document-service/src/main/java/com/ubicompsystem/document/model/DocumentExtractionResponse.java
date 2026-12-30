@@ -13,6 +13,8 @@ public class DocumentExtractionResponse {
     private List<OcrTextBlock> rawTextBlocks;
     private List<MrzCandidate> mrzCandidates;
     private List<String> warnings;
+    private String guestAction;
+    private List<String> fieldsToCheck;
     private ErrorDetail error;
 
     public static class ErrorDetail {
@@ -114,5 +116,21 @@ public class DocumentExtractionResponse {
 
     public void setError(ErrorDetail error) {
         this.error = error;
+    }
+
+    public String getGuestAction() {
+        return guestAction;
+    }
+
+    public void setGuestAction(String guestAction) {
+        this.guestAction = guestAction;
+    }
+
+    public List<String> getFieldsToCheck() {
+        return fieldsToCheck;
+    }
+
+    public void setFieldsToCheck(List<String> fieldsToCheck) {
+        this.fieldsToCheck = fieldsToCheck;
     }
 }

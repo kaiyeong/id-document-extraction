@@ -114,6 +114,7 @@ document.response.include.debug=false
 - `success`: processing completed without an unhandled error.
 - `document` contains canonical fields (`documentType`, `documentNumber`, `firstName`, `middleName`, `lastName`, `fullName`, `nationality`, `dateOfBirth`, `gender`, `issueDate`, `expiryDate`, `address`, `issuingCountry`) with `mrz`, `confidence`, `validation`, and `provider` nested inside `document`.
 - `document.validation.status`: `ACCEPTED` | `REVIEW_REQUIRED` | `REJECTED`. `document.validation.valid` is `true` **only** when `status == ACCEPTED`. QikRes should key on `status`.
+- `guestAction` (Phase 3c, additive on both successful and error responses; omitted on 401/malformed developer errors): `CONFIRM` | `CHECK_AND_CORRECT` | `RETAKE` | `USE_OTHER_DOCUMENT` | `TRY_LATER`, plus `fieldsToCheck` listing fields the guest should review. Single table in `GuestActionResolver`. Name-only `FIELD_DISCREPANCY` (when a printed name was read) returns the printed name and `CHECK_AND_CORRECT`; any non-name discrepancy returns `RETAKE`. Lost `<<` matching joined printed names keeps `MRZ_NAME_SEPARATOR_MISSING` with no `FIELD_DISCREPANCY` and `CHECK_AND_CORRECT`.
 - Informational reasons that may appear alongside `ACCEPTED`:
   - `VISUAL_NAME_REJECTED_LABEL`: a label-like/digit-containing visual-zone name candidate was discarded while valid MRZ name fields were kept cleanly.
   - `EXPIRED`: only when `document.validation.expired.action=WARN` (the default `REVIEW` forces `REVIEW_REQUIRED`, and `REJECT` forces `REJECTED`).

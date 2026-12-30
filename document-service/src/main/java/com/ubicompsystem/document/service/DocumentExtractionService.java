@@ -97,6 +97,11 @@ public class DocumentExtractionService {
             response.setProvider(providerResult.getProviderName());
             response.setProcessingTimeMs(totalMs);
             response.setDocument(providerResult.getNormalizedDocument());
+            GuestActionResolver.Result guestAction = GuestActionResolver.resolve(providerResult.getNormalizedDocument());
+            response.setGuestAction(guestAction.getGuestAction());
+            if (!guestAction.getFieldsToCheck().isEmpty()) {
+                response.setFieldsToCheck(guestAction.getFieldsToCheck());
+            }
             if (includeDebug) {
                 response.setRawTextBlocks(providerResult.getTextBlocks());
                 response.setMrzCandidates(providerResult.getMrzCandidates());

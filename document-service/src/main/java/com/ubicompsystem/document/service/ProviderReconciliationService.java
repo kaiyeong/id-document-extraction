@@ -172,6 +172,47 @@ public class ProviderReconciliationService {
                 out.setManualVerificationRequired(true);
             }
         } else {
+            // Handle MRZ with no '<' inside core (e.g. genuine single-name P<MYSSUKARNO<<<<...
+            // OR collapsed '<<' like PPAUTSPECIMENMARIA) BEFORE field-by-field discrepancy checks
+            // so matching printed names never create a false FIELD_DISCREPANCY or stale selectedValue.
+            boolean handledNoGivenName = false;
+            if (!mrz.isLine1Missing() && mrz.getFirstName() == null && mrz.getLastName() != null) {
+                String visLast = visual != null ? visual.getLastName() : null;
+                String visFirst = visual != null ? visual.getFirstName() : null;
+                String visMiddle = visual != null ? visual.getMiddleName() : null;
+                String mrzLast = mrz.getLastName().trim();
+                boolean confirmedSingleName = visLast != null
+                        && visLast.trim().equalsIgnoreCase(mrzLast)
+                        && (visFirst == null || visFirst.trim().isEmpty());
+                if (!confirmedSingleName && visLast != null && visFirst != null) {
+                    String combined = lettersOnly(visLast + visFirst + (visMiddle != null ? visMiddle : ""));
+                    if (combined.equals(lettersOnly(mrzLast))) {
+                        double vlConf = visual.getFieldConfidences().get("lastName") != null
+                                ? visual.getFieldConfidences().get("lastName") : 0.70;
+                        double vfConf = visual.getFieldConfidences().get("firstName") != null
+                                ? visual.getFieldConfidences().get("firstName") : 0.70;
+                        out.getReasons().add("MRZ_NAME_SEPARATOR_MISSING");
+                        out.setManualVerificationRequired(true);
+                        out.setLastName(visLast);
+                        out.getFieldConfidences().put("lastName", vlConf);
+                        out.getFieldSources().put("lastName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+                        out.setFirstName(visFirst);
+                        out.getFieldConfidences().put("firstName", vfConf);
+                        out.getFieldSources().put("firstName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+                        if (visMiddle != null) {
+                            out.setMiddleName(visMiddle);
+                            out.getFieldConfidences().put("middleName", vfConf);
+                            out.getFieldSources().put("middleName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+                        }
+                        out.setFullName(NameNormalizer.combineFullName(visFirst, visMiddle, visLast));
+                        out.getFieldConfidences().put("fullName", Math.min(vlConf, vfConf));
+                        out.getFieldSources().put("fullName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
+                        handledNoGivenName = true;
+                    }
+                }
+            }
+
+            if (!handledNoGivenName) {
             reconcileGivenNames(visual, mrz, mrzConf, preferValidMrz, out, outcome);
 
             out.setLastName(reconcileField(
@@ -181,11 +222,15 @@ public class ProviderReconciliationService {
                     mrz.getLastName(), mrzConf, mrz.isValid(), preferValidMrz, false, true, out, outcome));
 
             boolean nameComponentConflict = !outcome.getDiscrepancies().isEmpty();
-            out.setFullName(reconcileField(
+            String reconciledFull = reconcileField(
                     "fullName",
                     visual != null ? visual.getFullName() : null,
                     visual != null ? visual.getFieldConfidences().get("fullName") : null,
-                    mrz.getFullName(), mrzConf, mrz.isValid(), preferValidMrz, false, !nameComponentConflict, out, outcome));
+                    mrz.getFullName(), mrzConf, mrz.isValid(), preferValidMrz, false, !nameComponentConflict, out, outcome);
+            if (nameComponentConflict && (out.getFirstName() != null || out.getLastName() != null)) {
+                reconciledFull = NameNormalizer.combineFullName(out.getFirstName(), out.getMiddleName(), out.getLastName());
+            }
+            out.setFullName(reconciledFull);
 
             // Policy: a passport may be ACCEPTED only if the visual-zone surname was read
             // and matches the MRZ surname (after normalization), OR one complete OCR text block
@@ -219,11 +264,11 @@ public class ProviderReconciliationService {
                 }
             }
 
-            // If MRZ gave no given name, ACCEPTED requires the visual zone to confirm the same surname and no given name.
+            // If MRZ gave no given name and visual did not confirm a single name or matching split,
+            // keep lastName/fullName null and remove any stale name discrepancies.
             if (!mrz.isLine1Missing() && mrz.getFirstName() == null && mrz.getLastName() != null) {
                 String visLast = visual != null ? visual.getLastName() : null;
                 String visFirst = visual != null ? visual.getFirstName() : null;
-                String visMiddle = visual != null ? visual.getMiddleName() : null;
                 String mrzLast = mrz.getLastName().trim();
                 boolean confirmedSingleName = visLast != null
                         && visLast.trim().equalsIgnoreCase(mrzLast)
@@ -231,37 +276,14 @@ public class ProviderReconciliationService {
                 if (!confirmedSingleName) {
                     out.getReasons().add("MRZ_NAME_SEPARATOR_MISSING");
                     out.setManualVerificationRequired(true);
-                    if (visLast != null && visFirst != null) {
-                        String combined = (visLast + visFirst + (visMiddle != null ? visMiddle : ""))
-                                .replaceAll("\\s+", "").toUpperCase();
-                        if (combined.equals(mrzLast.replaceAll("\\s+", "").toUpperCase())) {
-                            double vlConf = visual.getFieldConfidences().get("lastName") != null
-                                    ? visual.getFieldConfidences().get("lastName") : 0.70;
-                            double vfConf = visual.getFieldConfidences().get("firstName") != null
-                                    ? visual.getFieldConfidences().get("firstName") : 0.70;
-                            out.setLastName(visLast);
-                            out.getFieldConfidences().put("lastName", vlConf);
-                            out.getFieldSources().put("lastName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
-                            out.setFirstName(visFirst);
-                            out.getFieldConfidences().put("firstName", vfConf);
-                            out.getFieldSources().put("firstName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
-                            if (visMiddle != null) {
-                                out.setMiddleName(visMiddle);
-                                out.getFieldConfidences().put("middleName", vfConf);
-                                out.getFieldSources().put("middleName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
-                            }
-                            out.setFullName(NameNormalizer.combineFullName(visFirst, visMiddle, visLast));
-                            out.getFieldConfidences().put("fullName", Math.min(vlConf, vfConf));
-                            out.getFieldSources().put("fullName", "VISUAL_OCR_LINE_MATCHED_MRZ_NAME");
-                        } else {
-                            out.setLastName(null);
-                            out.setFullName(null);
-                        }
-                    } else {
-                        out.setLastName(null);
-                        out.setFullName(null);
-                    }
+                    out.setLastName(null);
+                    out.setFullName(null);
+                    outcome.getDiscrepancies().removeIf(d -> {
+                        Object f = d.get("field");
+                        return "lastName".equals(f) || "fullName".equals(f);
+                    });
                 }
+            }
             }
         }
 
@@ -417,22 +439,20 @@ public class ProviderReconciliationService {
             return;
         }
 
-        String selectedSource = (preferValidMrz || mrzConf >= vc) ? "MRZ" : "VISUAL";
-        String selectedCombined = "MRZ".equals(selectedSource) ? mrzCombined : visCombined;
+        // On a name discrepancy with a printed visual name, always return the printed name
+        // (Phase 3c rule: OCR often misreads I as T in the MRZ).
+        String selectedSource = "VISUAL";
+        String selectedValue = visCombined;
 
         outcome.getDiscrepancies().add(buildDiscrepancy(
                 "firstName", "MRZ", mrzCombined, "VISUAL", visCombined,
-                selectedSource, selectedCombined));
+                selectedSource, selectedValue));
 
         double conflictConf = Math.min(vc, mrzConf) * 0.70;
-        out.setFirstName("MRZ".equals(selectedSource) ? mrzFirst : visFirst);
+        out.setFirstName(visFirst);
         out.getFieldConfidences().put("firstName", conflictConf);
         out.getFieldSources().put("firstName", "RECONCILED_CONFLICT_" + selectedSource);
-        if ("MRZ".equals(selectedSource) && mrzMiddle != null) {
-            out.setMiddleName(mrzMiddle);
-            out.getFieldConfidences().put("middleName", conflictConf);
-            out.getFieldSources().put("middleName", "RECONCILED_CONFLICT_" + selectedSource);
-        } else if ("VISUAL".equals(selectedSource) && visMiddle != null) {
+        if (visMiddle != null) {
             out.setMiddleName(visMiddle);
             out.getFieldConfidences().put("middleName", conflictConf);
             out.getFieldSources().put("middleName", "RECONCILED_CONFLICT_" + selectedSource);
@@ -507,10 +527,16 @@ public class ProviderReconciliationService {
         }
 
         // Discrepancy: keep both, lower confidence, warn, flag manual verification.
-        // For gender, always keep the MRZ value on conflict.
+        // - For name fields when a printed visual name was read: return the printed value (Phase 3c).
+        // - For gender: always keep the MRZ value on conflict.
         String selectedSource;
         String selectedValue;
-        if ("gender".equals(fieldName) || preferValidMrz || mrzConf >= vc) {
+        boolean isNameField = "lastName".equals(fieldName) || "firstName".equals(fieldName)
+                || "middleName".equals(fieldName) || "fullName".equals(fieldName);
+        if (isNameField) {
+            selectedSource = "VISUAL";
+            selectedValue = visualVal;
+        } else if ("gender".equals(fieldName) || preferValidMrz || mrzConf >= vc) {
             selectedSource = "MRZ";
             selectedValue = mrzVal;
         } else {

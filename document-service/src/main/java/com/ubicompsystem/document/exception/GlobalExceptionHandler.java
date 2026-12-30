@@ -3,6 +3,7 @@ package com.ubicompsystem.document.exception;
 import com.ubicompsystem.document.model.DocumentExtractionResponse;
 import com.ubicompsystem.document.model.DocumentExtractionResponse.ErrorDetail;
 import com.ubicompsystem.document.model.ErrorCode;
+import com.ubicompsystem.document.service.GuestActionResolver;
 import com.ubicompsystem.document.util.RequestIdGenerator;
 import javax.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -142,6 +143,7 @@ public class GlobalExceptionHandler {
         DocumentExtractionResponse resp = new DocumentExtractionResponse();
         resp.setSuccess(false);
         resp.setRequestId(requestId);
+        resp.setGuestAction(GuestActionResolver.resolveForError(code));
         resp.setError(new ErrorDetail(code.name(), message));
         return new ResponseEntity<DocumentExtractionResponse>(resp, status);
     }

@@ -1,0 +1,20 @@
+OK    chinese__sideways.jpg          200 REVIEW_REQUIRED  name=TAN CONTOH MING  reasons MRZ_OCR_CORRECTED_UNCHECKED
+OK    chinese__tilt.jpg              200 ACCEPTED  name=TAN CONTOH MING  reasons -
+OK    chinese__upright.jpg           200 REVIEW_REQUIRED  name=TAN CONTOH MING  reasons FIELD_DISCREPANCY,LOW_CONFIDENCE_CRITICAL_FIELD
+OK    indian__sideways.jpg           200 ACCEPTED  name=KUMAR CONTOH A/L UJIAN  reasons -
+OK    indian__tilt.jpg               200 ACCEPTED  name=KUMAR CONTOH A/L UJIAN  reasons -
+OK    indian__upright.jpg            200 ACCEPTED  name=KUMAR CONTOH A/L UJIAN  reasons -
+OK    malay_f__sideways.jpg          200 ACCEPTED  name=AINA CONTOH BINTI UJIAN  reasons -
+OK    malay_f__tilt.jpg              200 ACCEPTED  name=AINA CONTOH BINTI UJIAN  reasons -
+OK    malay_f__upright.jpg           200 REVIEW_REQUIRED  name=AINA CONTOH BINTI UJIAN  reasons FIELD_DISCREPANCY,LOW_CONFIDENCE_CRITICAL_FIELD
+OK    malay_m__sideways.jpg          200 ACCEPTED  name=HAKIM CONTOH BIN UJIAN  reasons -
+OK    malay_m__tilt.jpg              200 ACCEPTED  name=HAKIM CONTOH BIN UJIAN  reasons -
+OK    malay_m__upright.jpg           200 ACCEPTED  name=HAKIM CONTOH BIN UJIAN  reasons -
+OK    mismatch__sideways.jpg         200 REVIEW_REQUIRED  name=AINA CONTOH BINTI UJIAN  reasons FIELD_DISCREPANCY,LOW_CONFIDENCE_CRITICAL_FIELD
+OK    mismatch__tilt.jpg             200 REVIEW_REQUIRED  name=AINA CONTOH BINTI UJIAN  reasons FIELD_DISCREPANCY,LOW_CONFIDENCE_CRITICAL_FIELD
+OK    mismatch__upright.jpg          200 REVIEW_REQUIRED  name=AINA CONTOH BINTI UJIAN  reasons FIELD_DISCREPANCY,LOW_CONFIDENCE_CRITICAL_FIELD
+OK    no_printed_name__sideways.jpg  200 REVIEW_REQUIRED  name=AINA CONTOH BINTI UJIAN  reasons NAME_NOT_CONFIRMED
+OK    no_printed_name__tilt.jpg      200 REVIEW_REQUIRED  name=AINA CONTOH BINTI UJIAN  reasons NAME_NOT_CONFIRMED
+OK    no_printed_name__upright.jpg   200 REVIEW_REQUIRED  name=AINA CONTOH BINTI UJIAN  reasons NAME_NOT_CONFIRMED
+
+OK: 18, WEAK: 0, FAIL: 0
